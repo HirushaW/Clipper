@@ -1,0 +1,8 @@
+# Clipper - all free and open source. Install with:  pip install -r requirements.txt
+yt-dlp[default]>=2026.11.23      # downloader (update often: pip install -U "yt-dlp[default]")
+faster-whisper>=1.2.1            # speech-to-text on CPU or GPU
+numpy>=1.26
+opencv-python-headless>=4.9      # optional 'face' framing
+gradio>=5.0,<7                   # local web UI
+# fastapi (used by gradio) 0.165 breaks with opentelemetry-api 1.46 ("get_logger() takes 1 positional argument")
+opentelemetry-api<1.46
