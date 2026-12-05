@@ -1,140 +1,128 @@
-"""Step 3/6: combine signals into one score, pick candidate windows, snap to sentences."""
+"""Steps 3, 5, 6: combine signals, pick candidate windows, text score, boundary snapping."""
+
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
-from typing import Optional
 
 import numpy as np
 
-from .signals import hype_hits, minmax, rolling_robust_z, smooth
+from .signals import hype_hits
 
-
-@dataclass
-class Candidate:
-    start: float
-    end: float
-    score: float
-    contributions: dict = field(default_factory=dict)
-    text: str = ""
-    words: list = field(default_factory=list)
-    segments: list = field(default_factory=list)
-    title: str = ""
-    reason: str = ""
-    llm_score: Optional[float] = None
-
-    @property
-    def length(self) -> float:
-        return self.end - self.start
-
-
-def normalise_signals(raw: dict) -> dict:
-    """raw: name -> per-second array or None. Returns name -> 0..1 array (only available ones)."""
-    out = {}
-    for name, s in raw.items():
-        if s is None:
-            continue
-        s = np.asarray(s, dtype=float)
-        if name in ("chat", "audio"):
-            s = rolling_robust_z(s)
-        else:
-            s = minmax(s)
-        out[name] = smooth(s, 5)
-    return out
+LAUGH_RE = re.compile(r"\b(?:a*(?:ha){2,}h*|(?:he){2,}|lol|lmao)\b|\[(?:laughter|laughs|laughing)\]|\((?:laughter|laughs|laughing)\)", re.I)
+LEAD_IN = 0.3
 
 
 def combine(signals: dict, weights: dict) -> tuple[np.ndarray, dict]:
-    """Weighted average of available signals; missing ones give their weight to the rest."""
-    usable = {k: v for k, v in signals.items() if weights.get(k, 0) > 0}
-    if not usable:
-        raise RuntimeError("No usable signals (no audio, chat or heatmap). Is the video file valid?")
-    n = max(len(v) for v in usable.values())
-    total_w = sum(weights[k] for k in usable)
-    score = np.zeros(n)
-    eff = {}
-    for k, v in usable.items():
-        w = weights[k] / total_w
-        eff[k] = w
-        vv = np.zeros(n)
-        vv[: len(v)] = v[:n]
-        score += w * vv
-    return score, eff
+    """score(t) = sum(w_i * s_i) / sum(w_i) over available signals. Returns (score, used weights)."""
+    available = {
+        name: np.asarray(series, dtype=np.float64)
+        for name, series in signals.items()
+        if series is not None and weights.get(name, 0) > 0
+    }
+    if not available:
+        raise ValueError("No signal is available to score the video")
+    size = min(len(series) for series in available.values())
+    total = sum(weights[name] for name in available)
+    score = np.zeros(size)
+    for name, series in available.items():
+        score += weights[name] * series[:size]
+    used = {name: weights[name] / total for name in available}
+    return score / total, used
 
 
-def _window_values(score: np.ndarray, L: int) -> np.ndarray:
-    """Value of a window starting at each second: mean level + emphasis on a peak in the
-    back half (moments usually build up, then pay off)."""
-    n = len(score)
-    if n <= L:
-        return np.array([score.mean() + 0.5 * score.max()])
-    csum = np.concatenate([[0.0], np.cumsum(score)])
-    means = (csum[L:] - csum[:-L]) / L  # length n-L+1
-    a, b = int(0.3 * L), max(int(0.9 * L), int(0.3 * L) + 1)
-    view = np.lib.stride_tricks.sliding_window_view(score, L)
-    peaks = view[:, a:b].max(axis=1)
-    return means + 0.5 * peaks
+def top_windows(score: np.ndarray, n: int, min_len: float, max_len: float) -> list[dict]:
+    """Greedy non-overlapping windows. The peak sits about 60 % into each window."""
+    score = np.asarray(score, dtype=np.float64)
+    total = len(score)
+    if total == 0 or n <= 0:
+        return []
+    length = int(round((min_len + max_len) / 2.0))
+    length = max(1, min(length, total))
+    before = int(round(0.6 * length))
+    after = length - before
 
+    cumulative = np.concatenate([[0.0], np.cumsum(score)])
+    centers = np.arange(total)
+    lo = np.clip(centers - before, 0, total)
+    hi = np.clip(centers + after, 0, total)
+    window_sum = cumulative[hi] - cumulative[lo]
+    # only centers whose window fits fully are allowed, when any exist
+    fits = (centers - before >= 0) & (centers + after <= total)
+    if fits.any():
+        window_sum = np.where(fits, window_sum, -np.inf)
 
-def pick_windows(score: np.ndarray, duration: float, min_len: float, max_len: float, k: int,
-                 signals: Optional[dict] = None) -> list[Candidate]:
-    """Greedy best-window search with non-maximum suppression (no overlaps)."""
-    duration = float(duration)
-    if duration <= min_len:
-        return [Candidate(0.0, duration, float(score.mean()) if len(score) else 0.0)]
-    L = int(round(min((min_len + max_len) / 2, duration)))
-    vals = _window_values(score[: int(duration) + 1], L)
-    vals = vals[: max(1, int(duration - L) + 1)]
-    taken = np.zeros(len(vals), dtype=bool)
-    out: list[Candidate] = []
-    while len(out) < k and not taken.all():
-        masked = np.where(taken, -np.inf, vals)
-        s = int(np.argmax(masked))
-        if not np.isfinite(masked[s]):
+    windows = []
+    blocked = np.zeros(total, dtype=bool)
+    while len(windows) < n:
+        candidates = np.where(blocked, -np.inf, window_sum)
+        best = int(np.argmax(candidates))
+        if not np.isfinite(candidates[best]):
             break
-        lo, hi = max(0, s - L + 1), min(len(vals), s + L)
-        taken[lo:hi] = True
-        contrib = {}
-        if signals:
-            for name, sig in signals.items():
-                contrib[name] = round(float(np.mean(sig[s: s + L])) if len(sig) > s else 0.0, 4)
-        out.append(Candidate(float(s), float(min(s + L, duration)), float(masked[s]), contrib))
+        start, end = int(lo[best]), int(hi[best])
+        windows.append({
+            "start": float(start),
+            "end": float(end),
+            "peak": float(best),
+            "heuristic": float(window_sum[best] / max(1, end - start)),
+        })
+        blocked[max(0, best - length): min(total, best + length + 1)] = True
+    return windows
+
+
+def contributions(signals: dict, used: dict, start: float, end: float) -> dict:
+    """Mean weighted contribution of each signal inside a window (they add up to the heuristic)."""
+    out = {}
+    a, b = int(start), max(int(start) + 1, int(round(end)))
+    for name, weight in used.items():
+        series = signals.get(name)
+        if series is None:
+            continue
+        part = np.asarray(series)[a:b]
+        out[name] = float(weight * part.mean()) if len(part) else 0.0
     return out
 
 
-# ---------------------------------------------------------------- transcript-based tweaks
-_LAUGH = re.compile(r"\b(ha(ha)+|he(he)+|lol|lmao)\b|\[(laughter|laughs|laughing)\]", re.I)
-
-
-def text_score(text: str, seconds: float) -> float:
-    """0..1 score from what is said: laughter, exclamations, hype words, questions."""
-    if not text.strip() or seconds <= 0:
+def text_score(words: list[dict], start: float, end: float) -> float:
+    """0-1 score from laughter, exclamations, hype words and questions spoken in the window."""
+    inside = [w for w in words if start <= w.get("start", 0) < end]
+    if not inside:
         return 0.0
-    words = max(1, len(text.split()))
-    hits = 2 * len(_LAUGH.findall(text)) + text.count("!") + 0.5 * text.count("?") + hype_hits(text)
-    density = words / seconds  # fast talking usually means excitement
-    return float(min(1.0, 0.15 * hits + 0.1 * max(0.0, density - 2.0)))
+    text = " ".join(w.get("word", "").strip() for w in inside)
+    hits = (
+        2.0 * len(LAUGH_RE.findall(text))
+        + 1.0 * text.count("!")
+        + 0.7 * text.count("?")
+        + 1.0 * hype_hits(text)
+    )
+    seconds = max(1.0, end - start)
+    # roughly one hit every 6 seconds counts as a full score
+    return float(min(1.0, hits / (seconds / 6.0)))
 
 
-def snap_to_sentences(c: Candidate, segments: list, min_len: float, max_len: float, duration: float) -> None:
-    """Move start/end to sentence (segment) boundaries if the length stays within limits."""
-    if not segments:
-        c.start = max(0.0, c.start - 0.3)
-        return
-    starts = [s["start"] for s in segments]
-    ends = [s["end"] for s in segments]
-    s_opts = [x for x in starts if c.start - 6 <= x <= c.start + 3] or [c.start]
-    e_opts = [x for x in ends if c.end - 3 <= x <= c.end + 6] or [c.end]
-    best = None
-    for s in sorted(s_opts, key=lambda x: abs(x - c.start)):
-        for e in sorted(e_opts, key=lambda x: abs(x - c.end)):
-            if min_len <= e - s <= max_len:
-                best = (s, e)
+def final_heuristic(heuristic: float, used: dict, weights: dict, text: float | None) -> float:
+    """Add the transcript score to the window score, keeping the weights normalized."""
+    w_text = weights.get("text", 0.0)
+    if text is None or w_text <= 0:
+        return heuristic
+    base = sum(weights[name] for name in used)
+    return (heuristic * base + w_text * text) / (base + w_text)
+
+
+def snap_boundaries(start: float, end: float, segments: list[dict], min_len: float,
+                    max_len: float, duration: float) -> tuple[float, float]:
+    """Snap start to a sentence start at or before the window start, end to a sentence end after it."""
+    new_start, new_end = start, end
+    if segments:
+        starts = [s["start"] for s in segments if s["start"] <= start + 0.5]
+        ends = [s["end"] for s in segments if s["end"] >= end - 0.5]
+        cand_start = max(starts) if starts else start
+        cand_end = min(ends) if ends else end
+        for a, b in ((cand_start, cand_end), (cand_start, end), (start, cand_end)):
+            if min_len <= (b - a) + LEAD_IN <= max_len:
+                new_start, new_end = a, b
                 break
-        if best:
-            break
-    if best:
-        c.start, c.end = best
-    c.start = max(0.0, c.start - 0.3)
-    c.end = min(duration, c.end + 0.4)
-    if c.end - c.start > max_len:
-        c.end = c.start + max_len
+    new_start = max(0.0, new_start - LEAD_IN)
+    new_end = min(float(duration), new_end)
+    if new_end - new_start > max_len:
+        new_end = new_start + max_len
+    return round(new_start, 3), round(new_end, 3)

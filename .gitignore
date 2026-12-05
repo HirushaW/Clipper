@@ -1,10 +1,7 @@
+.venv/
 __pycache__/
 *.pyc
-.venv/
-venv/
 output/
+tests/data/
 *.egg-info/
 .pytest_cache/
-.gradio/
-cookies.txt
-.env

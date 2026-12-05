@@ -1,269 +1,208 @@
-# ✂️ Clipper
+# Clipper
 
-**Paste a stream or video link → get short, captioned clips. 100% free.**
+Clipper turns a long YouTube video or stream into short, captioned clips that are ready to post
+on Shorts, TikTok and Reels. Paste a link (or choose a video file), pick a few settings, press one
+button, and you get MP4 clips, a suggested title for each, and a `clips.json` report that explains
+why each moment was picked.
 
-Clipper finds the best moments in a long YouTube/Twitch stream or video and turns them into ready-to-post Shorts / TikToks / Reels:
+- Free. Every part is open source and runs on a normal laptop CPU or on free Google Colab.
+- No AI service is needed. An optional free LLM (Ollama, Groq, Gemini) can re-rank moments and write titles.
+- Web UI for beginners, command line for power users, Colab notebook for people without a strong PC.
 
-- finds moments using **chat spikes**, YouTube's **"most replayed" graph**, **loud/hype audio** and **what is said**
-- vertical **9:16**, square **1:1** or wide **16:9**
-- **burned-in captions** with the spoken word highlighted
-- optional **webcam on top, gameplay below** layout
-- optional **background music** that goes quiet when someone talks
-- runs on **your own computer** or **free Google Colab**. No paid services, no subscriptions
-- an AI is **optional** (free Groq / Gemini key, or Ollama on your PC)
+## Permission first
 
-> ### ⚠️ Use it the right way
-> Only clip **your own** streams, or streams whose **creators gave you permission**. Downloading other people's videos without permission is against [YouTube's Terms of Service](https://www.youtube.com/static?template=terms). That's also how paid clipping work normally works: the streamer hires you. You can also give Clipper a **video file** the creator sent you, so nothing is downloaded from YouTube at all.
+> **Clip only your own content, or content whose creator gave you permission.**
 
----
+YouTube's Terms of Service do not allow downloading content unless YouTube offers a download
+feature or you have permission from YouTube or the rights holder. Clipper is built for two cases.
 
-## Contents
+1. Your own streams and videos.
+2. Streams of creators who gave you permission (this is how paid clipping work is normally done).
 
-1. [Quick start on Windows](#1-quick-start-on-windows)
-2. [Quick start on Google Colab (no install)](#2-quick-start-on-google-colab-no-install)
-3. [Mac / Linux](#3-mac--linux)
-4. [Using the web app](#4-using-the-web-app)
-5. [Using the command line](#5-using-the-command-line)
-6. [All settings](#6-all-settings)
-7. [How Clipper picks moments](#7-how-clipper-picks-moments)
-8. [Optional: free AI ranking](#8-optional-free-ai-ranking)
-9. [Problems and fixes](#9-problems-and-fixes)
-10. [Making money with Clipper](#10-making-money-with-clipper)
-11. [For developers](#11-for-developers)
+A creator can also send you the video file directly. Clipper accepts local files, and then nothing
+is downloaded from YouTube. The web UI will not start until you tick the box
+*"I own this content or have the creator's permission to clip it."*
 
----
+Music you add must be royalty-free or licensed by you (YouTube Audio Library, Pixabay Music).
+Free LLM tiers may use what you send to improve their products. Do not send a client's private
+transcripts there without the client's OK. Ollama runs fully offline.
 
-## 1. Quick start on Windows
+## Setup on Windows
 
-You only do steps 1–4 once.
+1. Install **Python 3.12** from python.org. Tick **"Add python.exe to PATH"** in the installer.
+2. Open PowerShell and install the helper programs.
+   ```powershell
+   winget install Gyan.FFmpeg
+   winget install DenoLand.Deno
+   winget install Git.Git
+   ```
+   Close PowerShell and open it again. `ffmpeg -version` should now print a version.
+   Deno is needed by yt-dlp for YouTube links.
+3. Get the project (use `git clone`, or unzip `Clipper.zip` and `cd` into the folder).
+   ```powershell
+   git clone https://github.com/HirushaW/Clipper.git
+   cd Clipper
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   pip install -r requirements.txt
+   python app.py
+   ```
+   If `Activate.ps1` is blocked, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
+4. Open http://127.0.0.1:7860 in your browser.
 
-**Step 1: install Python.** Download Python 3.12 from [python.org/downloads](https://www.python.org/downloads/). When the installer opens, **tick "Add python.exe to PATH"** at the bottom, then click *Install Now*.
+Next time you only need three lines: `cd Clipper`, `.\.venv\Scripts\Activate.ps1`, `python app.py`.
 
-**Step 2: install FFmpeg, Deno and Git.** Press the Windows key, type `PowerShell`, open it, and paste these lines one by one:
+## Setup on Google Colab (free)
 
-```powershell
-winget install Gyan.FFmpeg
-winget install DenoLand.Deno
-winget install Git.Git
-```
+1. Open `notebooks/Clipper_Colab.ipynb` in Colab (`File > Open notebook > GitHub`, or `Upload`).
+2. Optional: `Runtime > Change runtime type > T4 GPU` makes captions faster. CPU works too.
+3. Run the cells from top to bottom. The last cell prints a `gradio.live` link. Open it.
+4. Clips are saved in `/content/Clipper/output`. Run the Google Drive cell if you want to keep them.
 
-Close PowerShell and open it again (so it finds the new programs). Check that it worked:
+Colab sessions stop after a period of inactivity, and YouTube sometimes blocks downloads from
+Colab's servers ("confirm you're not a bot"). If that happens, upload the video file in the UI.
 
-```powershell
-ffmpeg -version
-```
+## Using the web UI
 
-(Deno is needed by the YouTube downloader. If `winget` isn't found, update "App Installer" from the Microsoft Store.)
+1. Paste a link or choose a local video file.
+2. Choose the number of clips, the clip length and the shape (9:16, 1:1 or 16:9).
+3. Open the extra panels if you need them (captions, webcam on top, music, optional LLM, advanced).
+4. Tick the permission box and press **Make clips**.
+5. Watch the clips in the gallery and download the MP4 files and `clips.json`.
 
-**Step 3: download Clipper.**
-
-```powershell
-cd $HOME\Documents
-git clone https://github.com/HirushaW/Clipper.git
-cd Clipper
-```
-
-**Step 4: install Clipper's parts** (takes a few minutes):
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-```
-
-If you see *"running scripts is disabled on this system"*, run this once and try again:
-`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
-
-**Step 5: start it** (every time you want to use it):
-
-```powershell
-cd $HOME\Documents\Clipper
-.\.venv\Scripts\Activate.ps1
-python app.py
-```
-
-Open **http://127.0.0.1:7860** in your browser. That's it! 🎉
-
-The first run downloads the speech-to-text model (~500 MB for `small`), so it's slower once.
-
----
-
-## 2. Quick start on Google Colab (no install)
-
-Good if your laptop is slow. Colab gives you a free computer in the cloud.
-
-1. Open [Google Colab](https://colab.research.google.com), choose **File → Open notebook → GitHub**, paste `HirushaW/Clipper` and open `notebooks/Clipper_Colab.ipynb`.
-2. Optional but faster: **Runtime → Change runtime type → T4 GPU**.
-3. Run the cells from top to bottom. Step 3a prints a **gradio.live** link that opens the web app.
-4. Download your clips with step 4 (ZIP), or save them to Google Drive with step 2.
-
-Colab notes: free sessions stop when idle for a while, and YouTube sometimes blocks Colab with *"Sign in to confirm you're not a bot"*. If that happens, upload the video file instead of pasting a link.
-
----
-
-## 3. Mac / Linux
+## Using the command line
 
 ```bash
-# Mac: brew install ffmpeg deno     Ubuntu: sudo apt install ffmpeg  (+ deno from deno.com)
-git clone https://github.com/HirushaW/Clipper.git
-cd Clipper
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python app.py
-```
-
----
-
-## 4. Using the web app
-
-1. Paste a link **or** upload a video file.
-2. Tick the permission box.
-3. Choose the number of clips, length, aspect ratio, framing and captions.
-4. Press **Make clips** and wait. You'll see progress.
-5. Watch the best clip, download all clips and `clips.json` (it explains why each moment was picked).
-
-Clips are saved in the `output` folder inside Clipper.
-
-**Webcam on top (gaming streams):** open *Webcam on top* and type where the webcam is in the original video as `x,y,w,h` fractions of the frame:
-
-| Webcam position in the stream | Type this |
-|---|---|
-| top-right corner (quarter size) | `0.75,0,0.25,0.25` |
-| top-left corner | `0,0,0.25,0.25` |
-| bottom-right corner | `0.75,0.75,0.25,0.25` |
-| bottom-left corner | `0,0.75,0.25,0.25` |
-
-Measure it more exactly by taking a screenshot of the stream: `x` = distance from the left edge ÷ width, `y` = distance from the top ÷ height, `w` = webcam width ÷ width, `h` = webcam height ÷ height. Pixels work too (e.g. `1440,0,480,270` on a 1920×1080 stream).
-
-**Music:** upload a song you're allowed to use (YouTube Audio Library, Pixabay Music and similar royalty-free sources). It loops, fades out at the end and gets quieter when someone talks.
-
----
-
-## 5. Using the command line
-
-```bash
-# 5 vertical clips, 20-60 s each
 python -m clipper "https://www.youtube.com/watch?v=VIDEO_ID"
-
-# 8 square clips, 15-30 s, no captions
-python -m clipper "https://www.youtube.com/watch?v=VIDEO_ID" --clips 8 --min-len 15 --max-len 30 --aspect 1:1 --no-captions
-
-# gaming: webcam top-right goes on top, with music
-python -m clipper my_stream.mp4 --webcam 0.75,0,0.25,0.25 --music chill.mp3
-
-# just list the best moments (no rendering)
-python -m clipper my_stream.mp4 --analyze-only
-
-# see every option
+python -m clipper my_stream.mp4 --clips 8 --min-len 15 --max-len 45
+python -m clipper my_stream.mp4 --aspect 1:1 --crop fit --music calm.mp3
+python -m clipper my_stream.mp4 --webcam 0.72,0.05,0.25,0.30 --webcam-height 0.35
+python -m clipper my_stream.mp4 --llm groq          # needs GROQ_API_KEY
 python -m clipper --help
 ```
 
----
+After `pip install -e .` the same commands work as `clipper ...`.
 
-## 6. All settings
-
-| Setting | CLI | Default | What it does |
+| Control | Flag | Default | Notes |
 |---|---|---|---|
-| Number of clips | `--clips` | 5 | 1–30 |
-| Min / max length | `--min-len`, `--max-len` | 20 / 60 s | each clip's length stays in this range |
-| Aspect ratio | `--aspect` | `9:16` | `9:16` (1080×1920), `1:1` (1080×1080), `16:9` (1920×1080) |
-| Framing | `--crop` | `center` | `center` crop, follow the `face`, or `fit` the whole frame on a blurred background |
-| Captions | `--no-captions` | on | burned-in, 3 words at a time, current word highlighted |
-| Caption look | `--caption-pos`, `--caption-size`, `--caption-color`, `--highlight-color`, `--words-per-caption` | lower, 1.0, white, yellow, 3 | |
-| Webcam | `--webcam x,y,w,h`, `--webcam-height` | off, 0.35 | webcam on top, gameplay below (9:16 / 1:1) |
-| Music | `--music file.mp3`, `--music-volume` | off, 0.12 | |
-| Speech model | `--whisper-model` | `small` | `tiny`/`base` = fast, `medium`/`large-v3` = most accurate |
-| Language | `--language` | auto | e.g. `en`, `si` (Sinhala), `ta` (Tamil) |
-| Free AI | `--llm`, `--llm-model` | `none` | `ollama`, `groq`, `gemini` |
-| Signal weights | `--weights` | `chat=0.4,heatmap=0.3,audio=0.2,text=0.1` | how much each signal counts |
-| Chat delay | `--chat-delay` | 8 s | chat reacts a few seconds after the moment |
-| Quality | `--max-height` | 1080 | use 720 for faster downloads |
-| Your own private videos | `--cookies-from-browser chrome` | off | uses your logged-in browser |
+| Source | `source` | | link (anything yt-dlp supports) or local file |
+| Number of clips | `--clips` | 5 | 1 to 30 |
+| Clip length | `--min-len`, `--max-len` | 20, 60 | seconds |
+| Shape | `--aspect` | `9:16` | `9:16` 1080x1920, `1:1` 1080x1080, `16:9` 1920x1080 |
+| Crop mode | `--crop` | `center` | `center`, `face` (auto-center on a face), `fit` (whole frame on a blurred background) |
+| Captions | `--captions` / `--no-captions` | on | 1 to 3 words at a time, spoken word highlighted |
+| Caption style | `--caption-size`, `--caption-color`, `--caption-highlight`, `--caption-pos` | 80, white, yellow, lower | |
+| Webcam region | `--webcam x,y,w,h` | none | fractions (0 to 1) or pixels of the source frame. Webcam on top, gameplay below |
+| Webcam share | `--webcam-height` | 0.35 | share of the output height |
+| Music | `--music`, `--music-volume` | none, 0.12 | looped, lowered while someone talks, faded out |
+| Whisper model | `--whisper-model` | `small` | `tiny`, `base`, `small`, `medium`, `large-v3`, `turbo` |
+| Language | `--language` | auto | for example `en`, `si`, `ta` |
+| Device | `--device` | auto | use `cpu` if you see CUDA errors |
+| LLM | `--llm`, `--llm-model` | none | `ollama`, `groq` (`GROQ_API_KEY`), `gemini` (`GEMINI_API_KEY`) |
+| Signal weights | `--weights chat=0.4,heatmap=0.3,audio=0.2,text=0.1` | as shown | |
+| Chat delay | `--chat-delay` | 8 | seconds that chat lags behind the moment |
+| Max download height | `--max-height` | 1080 | lower is faster |
+| Browser login | `--cookies-from-browser`, `--cookies` | none | for your own unlisted or members-only streams |
 | Output folder | `--out` | `output` | |
 
----
+## What you get
 
-## 7. How Clipper picks moments
+```
+output/<video-id>/
+  clip_01.mp4, clip_02.mp4 ...   the clips, best first
+  clip_01.srt ...                caption files for platforms that accept uploads
+  clips.json                     start, end, score, each signal's contribution, transcript, title, reason
+  info.json, signals_*.npz, transcript_*.json   cached work
+```
 
-1. **Chat spikes:** for past live streams, Clipper downloads the chat replay and finds seconds where chat suddenly explodes (lots of messages, "LMAO", "clip it", 😂, super chats), compared with that stream's normal chat speed.
-2. **Most replayed:** YouTube's "most replayed" graph shows where viewers rewatched (only on videos with enough views).
-3. **Audio energy:** moments that are much louder than usual (screams, laughs, hype).
-4. **Words:** the best candidate moments are transcribed with Whisper; laughter, exclamations and hype words add points.
-5. Missing signals are simply skipped. Everything is combined into one score; the top moments that don't overlap become clips, and their start/end are moved to sentence boundaries so clips don't cut people off mid-word.
+Every step is cached in that folder. If you run again with a different shape, caption style or
+music, Clipper skips the download, the signals and the transcription.
 
-Only the candidate moments are transcribed, not the whole stream, so even a 3-hour stream is quick on a normal laptop. Details: [CLIPPER_BUILD_SPEC.md](CLIPPER_BUILD_SPEC.md) section E.
+## How Clipper finds the moments
 
----
+Clipper builds a score for every second of the video from four signals.
 
-## 8. Optional: free AI ranking
-
-Clipper works great without AI. If you want an AI to double-check the ranking and write catchy titles:
-
-| Option | Cost | Setup |
+| Signal | Weight | What it measures |
 |---|---|---|
-| **Ollama** (on your PC) | free, offline | install from [ollama.com](https://ollama.com), run `ollama pull llama3.2`, then use `--llm ollama` |
-| **Groq** | free tier, no card | get a key at [console.groq.com](https://console.groq.com); set `GROQ_API_KEY`, use `--llm groq` |
-| **Google Gemini** | free tier | get a key at [aistudio.google.com](https://aistudio.google.com); set `GEMINI_API_KEY`, use `--llm gemini` |
+| Chat spike | 0.40 | messages per second, super chats (x3) and hype words, shifted back 8 s because chat reacts late |
+| Most replayed | 0.30 | YouTube's heatmap of the parts viewers replay |
+| Audio excitement | 0.20 | loudness compared with the last few minutes |
+| Transcript | 0.10 | laughter, exclamations, hype words and questions (candidates only) |
 
-Set a key on Windows PowerShell with `$env:GROQ_API_KEY="your-key"` (or paste it into the web app's *Advanced* box). Model names change often: if you get a "model not found" error, copy the exact model ID from the provider's website into `--llm-model`. Free tiers have daily limits; Clipper only makes 1 request per video and falls back to the normal ranking if the AI fails. Note: Google may use free-tier Gemini data to improve its products, so don't send private client material there.
+A missing signal (no chat replay, no heatmap) is not an error. Its weight is shared among the
+others, and audio alone still works. Clipper picks about three times as many candidate moments as
+you asked for, transcribes only those windows with Whisper (this keeps a three-hour stream fast on
+a CPU), re-ranks them, and snaps each clip to sentence boundaries.
 
----
+## Optional LLM
 
-## 9. Problems and fixes
+| Provider | Free? | Setup |
+|---|---|---|
+| Ollama | yes, offline | install from ollama.com, run `ollama pull llama3.2`, then `--llm ollama` |
+| Groq | free tier | create a key at console.groq.com, set `GROQ_API_KEY`, then `--llm groq` |
+| Gemini | free tier | create a key in Google AI Studio, set `GEMINI_API_KEY`, then `--llm gemini` |
+
+Model IDs change. If the default one is rejected, copy a current ID from the provider's console and
+pass it with `--llm-model`. One request covers all candidates of a video. If the LLM fails or hits
+a rate limit, Clipper continues with its own ranking.
+
+## Problems and fixes
 
 | Problem | Fix |
 |---|---|
-| `'ffmpeg' was not found` | install FFmpeg (step 2) and **reopen** PowerShell |
-| `Sign in to confirm you're not a bot` | use the video file instead of the link, run on your own PC instead of Colab, or for your own channel add `--cookies-from-browser chrome` |
-| YouTube download suddenly fails | update the downloader: `pip install -U "yt-dlp[default]"` and make sure Deno is installed |
-| "This stream is still live" | wait until the stream ends and the VOD is ready |
-| No captions | the first run needs internet to download the Whisper model; check the log |
-| Very slow | use `--whisper-model base`, `--max-height 720`, or Colab with a T4 GPU |
-| CUDA / cuDNN errors | add `--device cpu` |
-| Web app error `get_logger() takes 1 positional argument` | `pip install "opentelemetry-api<1.46"` (already in requirements.txt) |
-| AI step says "skipped" | the free AI hit a limit or the key/model is wrong; clips are still made |
+| `Sign in to confirm you're not a bot` | use a local file, run on your own PC, or `--cookies-from-browser chrome` for your own account |
+| `n challenge solving failed`, formats missing | install deno, then `pip install -U "yt-dlp[default]"` |
+| yt-dlp suddenly stops working | `pip install -U "yt-dlp[default]"` (YouTube changes often) |
+| No chat or no heatmap | normal. The weight is shared among the other signals |
+| No captions on a clip | no speech was found, or the Whisper model could not be downloaded (check the internet connection on the first run) |
+| Whisper is very slow | `--whisper-model base` |
+| `cudnn` or CUDA errors | `--device cpu` |
+| Gemini or Groq error 429 | free-tier limit. Clipper falls back to its own ranking. Try later or use Ollama |
+| `ffmpeg was not found` | install FFmpeg and reopen the terminal |
 
----
+Speed guide for a laptop CPU: download time plus about 1 to 3 minutes of Whisper `small` for each
+minute of candidate video.
 
-## 10. Making money with Clipper
+## Earning with Clipper
 
-Clipper saves you hours of editing. The money comes from the **service** you offer with it.
+Clipper saves time. The income comes from the service you sell with it.
 
-1. **Sell clipping to streamers.** Many small and mid-size streamers want Shorts/TikToks but have no time. Offer: *"I turn each of your streams into 5–10 captioned vertical clips within 24 hours."* Charge per clip or a monthly package. Check current Fiverr/Upwork "stream clipping" gigs to price yourself, start a bit lower while you build a portfolio, then raise prices.
-2. **Find clients.** Make 2–3 free sample clips from a streamer's stream (with their OK), then DM them. Look in streamer Discord servers, X/Twitter, r/NewTubers and r/Twitch, and post a Fiverr/Upwork gig.
-3. **Always get permission in writing** (a DM or email): which streams, where the clips get posted (their channel or yours), and how you're paid.
-4. **Clip programs.** Some creators and brands pay clippers per view through official clipping campaigns. Join only ones where the creator approves the clipping.
-5. **Your own channel.** Clip your own streams, or creators who openly allow clip channels, and grow a Shorts channel.
-6. **Quality wins.** Watch every clip before delivering, fix the title and the first 2 seconds (the hook). Clipper finds the moments; your taste makes them go viral.
-7. **Free extras:** CapCut (free) for small edits, Canva (free) for thumbnails, YouTube Audio Library for music.
+1. **Clipping service for streamers.** Offer to turn each stream into 5 to 10 captioned vertical
+   clips within 24 hours. Look at current Fiverr and Upwork gigs for "stream clipping" to set a price.
+2. **Find clients.** Answer "looking for a clipper" posts on X, Discord servers for streamers,
+   r/NewTubers and r/Twitch. Send two or three free sample clips of the streamer's own stream, made with permission.
+3. **Get permission in writing.** A DM or an email is enough. Agree which streams you may clip, where clips are posted and how you are paid.
+4. **Clip programs.** Join only programs where the creator authorizes the clipping.
+5. **Watch every clip before you deliver it.** Fix the title and the first two seconds. Clipper finds moments, your taste makes them work.
 
-Keep a simple spreadsheet: client, clips delivered, views, money received.
+Do not re-upload clips of other people's content to your own channel for money without a written agreement.
 
----
+## What was tested
 
-## 11. For developers
+Version 1.0 was built and tested on Linux with Python 3.13, FFmpeg 6.1, yt-dlp 2026.11.23,
+faster-whisper 1.2.1 and Gradio 6.33.0. The 30 automated tests pass. They cover settings, local
+file ingest, chat, heatmap and audio signals, scoring, the optional LLM (with a mocked reply),
+captions, every layout (9:16, 1:1, 16:9, fit, face, webcam, music) and the full pipeline. The web
+UI was also started and run by hand on the sample video.
+
+The build machine had no access to YouTube, Hugging Face, Groq or Gemini, and it was not a Windows
+PC or a Colab runtime. Four things still need a first real run on your side.
+
+1. Downloading from a YouTube link, including the live chat replay and the heatmap.
+2. Whisper with the real model (the tests used a stand-in model). The first run downloads the model.
+3. The Windows steps and the Colab notebook from top to bottom.
+4. The default model IDs for Groq and Gemini.
+
+## For developers
 
 ```bash
-pip install -r requirements-dev.txt
-python -m pytest -q          # all tests run offline with generated test videos
+pip install pytest
+python -m pytest
 ```
 
-Code layout:
+The tests build a small synthetic video with ffmpeg and need no internet. The folder layout and
+the algorithm are described in `CLIPPER_BUILD_SPEC.md`.
 
-| File | Job |
-|---|---|
-| `clipper/ingest.py` | yt-dlp download, info.json (heatmap), chat replay; or a local file |
-| `clipper/signals.py` | chat / heatmap / audio per-second signals and normalization |
-| `clipper/scoring.py` | combining signals, picking non-overlapping windows, sentence snapping |
-| `clipper/transcribe.py` | faster-whisper on candidate windows (cached) |
-| `clipper/llm.py` | optional OpenAI-compatible call to Ollama / Groq / Gemini |
-| `clipper/captions.py` | ASS (burned-in) and SRT captions |
-| `clipper/layout.py`, `clipper/render.py` | ffmpeg filter graphs: crop, webcam stack, captions, music |
-| `clipper/pipeline.py` | runs everything and writes `clips.json` |
-| `clipper/cli.py`, `clipper/webui.py` | command line and Gradio web app |
+## License
 
-A local chat file is also supported: put `myvideo.live_chat.json` (yt-dlp format) or a chat-downloader JSON next to `myvideo.mp4`.
-
-The full design, research and build plan is in [CLIPPER_BUILD_SPEC.md](CLIPPER_BUILD_SPEC.md).
-
-License: MIT. Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org), [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [Gradio](https://www.gradio.app) and [OpenCV](https://opencv.org).
+MIT. See `LICENSE`.

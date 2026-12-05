@@ -1,96 +1,109 @@
-"""Command line:  python -m clipper <link-or-file> [options]"""
+"""Command line interface: python -m clipper <link or file> [options]."""
+
 from __future__ import annotations
 
 import argparse
 import sys
 
-from .config import ASPECTS, CAPTION_POSITIONS, CROP_MODES, LLM_PROVIDERS, Settings, parse_webcam, parse_weights
-from .utils import setup_logging
-
-NOTICE = ("Only clip videos you own or have the creator's permission to clip. "
-          "Downloading from YouTube without permission is against YouTube's Terms of Service.")
+from . import __version__
+from .config import (ASPECTS, CAPTION_POSITIONS, COLORS, CROPS, LLM_PROVIDERS, WHISPER_MODELS,
+                     Settings)
+from .utils import log, setup_logging
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
+    parser = argparse.ArgumentParser(
         prog="clipper",
-        description="Turn a long video or stream into short clips, for free. " + NOTICE,
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+        description="Turn a long video or stream into short captioned clips. "
+                    "Clip only your own content or content you have permission for.",
     )
-    p.add_argument("source", help="YouTube/Twitch link or a local video file")
-    g = p.add_argument_group("what to make")
-    g.add_argument("-n", "--clips", type=int, default=5, help="number of clips")
-    g.add_argument("--min-len", type=float, default=20, help="minimum clip length (seconds)")
-    g.add_argument("--max-len", type=float, default=60, help="maximum clip length (seconds)")
-    g.add_argument("--aspect", choices=list(ASPECTS), default="9:16", help="output aspect ratio")
-    g.add_argument("--crop", choices=CROP_MODES, default="center",
-                   help="how to fit the video: centre crop, follow a face, or fit over a blurred background")
-    g = p.add_argument_group("captions")
-    g.add_argument("--no-captions", dest="captions", action="store_false", help="turn burned-in captions off")
-    g.add_argument("--caption-pos", choices=CAPTION_POSITIONS, default="lower")
-    g.add_argument("--caption-size", type=float, default=1.0, help="caption size multiplier")
-    g.add_argument("--caption-color", default="white", help="name (white, yellow...) or #RRGGBB")
-    g.add_argument("--highlight-color", default="yellow", help="colour of the word being spoken")
-    g.add_argument("--words-per-caption", type=int, default=3)
-    g = p.add_argument_group("webcam layout (9:16 and 1:1 only)")
-    g.add_argument("--webcam", default=None,
-                   help="webcam region in the source as x,y,w,h: fractions (0.75,0,0.25,0.25) or pixels")
-    g.add_argument("--webcam-height", type=float, default=0.35, help="share of output height for the webcam")
-    g = p.add_argument_group("music")
-    g.add_argument("--music", default=None, help="path to a royalty-free mp3/wav to mix under the clip")
-    g.add_argument("--music-volume", type=float, default=0.12)
-    g = p.add_argument_group("analysis")
-    g.add_argument("--whisper-model", default="small",
-                   help="tiny, base, small, medium, large-v3, turbo (bigger = better but slower)")
-    g.add_argument("--language", default=None, help="speech language code, e.g. en, si, ta (default: auto)")
-    g.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
-    g.add_argument("--chat-delay", type=float, default=8.0, help="seconds chat lags behind the moment")
-    g.add_argument("--weights", default=None, help="signal weights, e.g. chat=0.4,heatmap=0.3,audio=0.2,text=0.1")
-    g.add_argument("--llm", choices=LLM_PROVIDERS, default="none",
-                   help="optional free LLM to re-rank and title clips (needs GROQ_API_KEY / GEMINI_API_KEY / Ollama)")
-    g.add_argument("--llm-model", default=None, help="exact model ID from the provider")
-    g = p.add_argument_group("download")
-    g.add_argument("--max-height", type=int, default=1080, help="max video height to download")
-    g.add_argument("--cookies-from-browser", default=None, help="e.g. chrome, firefox, edge (for your own private videos)")
-    g.add_argument("--cookies", dest="cookies_file", default=None, help="cookies.txt file")
-    p.add_argument("-o", "--out", dest="out_dir", default="output", help="output folder")
-    p.add_argument("--analyze-only", action="store_true", help="only list the best moments, don't render")
-    p.add_argument("-v", "--verbose", action="store_true")
-    return p
+    parser.add_argument("source", help="video link (anything yt-dlp supports) or a local video file")
+    parser.add_argument("--clips", type=int, default=5, help="number of clips, 1-30 (default 5)")
+    parser.add_argument("--min-len", type=float, default=20, help="shortest clip in seconds (default 20)")
+    parser.add_argument("--max-len", type=float, default=60, help="longest clip in seconds (default 60)")
+    parser.add_argument("--aspect", choices=list(ASPECTS), default="9:16", help="output shape (default 9:16)")
+    parser.add_argument("--crop", choices=list(CROPS), default="center",
+                        help="center, face (auto-center on a face) or fit (whole frame on blurred background)")
+    parser.add_argument("--captions", dest="captions", action="store_true", default=True,
+                        help="burn in captions (default)")
+    parser.add_argument("--no-captions", dest="captions", action="store_false", help="no captions")
+    parser.add_argument("--caption-size", type=int, default=80, help="caption size for a 1920-high video (default 80)")
+    parser.add_argument("--caption-color", choices=list(COLORS), default="white", help="caption colour (default white)")
+    parser.add_argument("--caption-highlight", choices=list(COLORS), default="yellow",
+                        help="colour of the word being spoken (default yellow)")
+    parser.add_argument("--caption-pos", choices=list(CAPTION_POSITIONS), default="lower",
+                        help="caption position (default lower)")
+    parser.add_argument("--webcam", default=None, metavar="x,y,w,h",
+                        help="webcam region of the source frame, as fractions 0-1 or pixels; "
+                             "the webcam goes on top (9:16 and 1:1 only)")
+    parser.add_argument("--webcam-height", type=float, default=0.35,
+                        help="share of the output height used by the webcam (default 0.35)")
+    parser.add_argument("--music", default=None, metavar="FILE", help="royalty-free music file to add")
+    parser.add_argument("--music-volume", type=float, default=0.12, help="music volume 0-1 (default 0.12)")
+    parser.add_argument("--whisper-model", choices=list(WHISPER_MODELS), default="small",
+                        help="speech-to-text model (default small; use base on slow laptops)")
+    parser.add_argument("--language", default=None, help="spoken language, e.g. en, si, ta (default auto)")
+    parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto",
+                        help="where Whisper runs (default auto; use cpu if you see CUDA errors)")
+    parser.add_argument("--llm", choices=list(LLM_PROVIDERS), default="none",
+                        help="optional re-ranking and titles (default none). Keys: GROQ_API_KEY / GEMINI_API_KEY")
+    parser.add_argument("--llm-model", default=None, help="model ID for the chosen LLM provider")
+    parser.add_argument("--weights", default=None, metavar="chat=0.4,heatmap=0.3,audio=0.2,text=0.1",
+                        help="signal weights")
+    parser.add_argument("--chat-delay", type=float, default=8, help="seconds chat lags the moment (default 8)")
+    parser.add_argument("--max-height", type=int, default=1080, help="max download height (default 1080)")
+    parser.add_argument("--cookies-from-browser", default=None, metavar="BROWSER",
+                        help="use your browser login (chrome, firefox, edge ...) for your own private streams")
+    parser.add_argument("--cookies", default=None, metavar="FILE", help="cookies.txt file")
+    parser.add_argument("--out", default="output", help="output folder (default output)")
+    parser.add_argument("--verbose", action="store_true", help="show ffmpeg commands")
+    parser.add_argument("--version", action="version", version=f"clipper {__version__}")
+    return parser
 
 
-def settings_from_args(a: argparse.Namespace) -> Settings:
+def settings_from_args(args: argparse.Namespace) -> Settings:
     return Settings(
-        clips=a.clips, min_len=a.min_len, max_len=a.max_len, aspect=a.aspect, crop=a.crop,
-        captions=a.captions, caption_pos=a.caption_pos, caption_size=a.caption_size,
-        caption_color=a.caption_color, highlight_color=a.highlight_color, words_per_caption=a.words_per_caption,
-        webcam=parse_webcam(a.webcam), webcam_height=a.webcam_height, music=a.music,
-        music_volume=a.music_volume, whisper_model=a.whisper_model, language=a.language, device=a.device,
-        chat_delay=a.chat_delay, weights=parse_weights(a.weights), llm=a.llm, llm_model=a.llm_model,
-        max_height=a.max_height, cookies_from_browser=a.cookies_from_browser, cookies_file=a.cookies_file,
-        out_dir=a.out_dir,
-    ).validate()
+        source=args.source, clips=args.clips, min_len=args.min_len, max_len=args.max_len,
+        aspect=args.aspect, crop=args.crop, captions=args.captions, caption_size=args.caption_size,
+        caption_color=args.caption_color, caption_highlight=args.caption_highlight,
+        caption_pos=args.caption_pos, webcam=args.webcam, webcam_height=args.webcam_height,
+        music=args.music, music_volume=args.music_volume, whisper_model=args.whisper_model,
+        language=args.language, device=args.device, llm=args.llm, llm_model=args.llm_model,
+        weights=args.weights, chat_delay=args.chat_delay, max_height=args.max_height,
+        cookies_from_browser=args.cookies_from_browser, cookies=args.cookies, out=args.out,
+    )
 
 
-def main(argv=None) -> int:
-    a = build_parser().parse_args(argv)
-    setup_logging(a.verbose)
-    print("NOTE: " + NOTICE, file=sys.stderr)
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    setup_logging(args.verbose)
     try:
-        s = settings_from_args(a)
-        if a.analyze_only:
-            from .pipeline import find_moments
-            from .utils import hhmmss
-            _, moments = find_moments(a.source, s)
-            for i, c in enumerate(moments, 1):
-                print(f"{i:2d}. {hhmmss(c.start)}-{hhmmss(c.end)}  score={c.score:.3f}  {c.title}")
-            return 0
-        from .pipeline import run
-        result = run(a.source, s)
-    except (ValueError, FileNotFoundError, RuntimeError) as e:
-        print(f"\nError: {e}", file=sys.stderr)
+        settings = settings_from_args(args)
+    except ValueError as exc:
+        parser.error(str(exc))
+    log.info("Reminder: clip only content you own or have the creator's permission to clip.")
+
+    from .pipeline import run_pipeline
+
+    try:
+        result = run_pipeline(settings)
+    except KeyboardInterrupt:
+        log.error("Stopped by the user")
+        return 130
+    except Exception as exc:
+        log.error("Clipper stopped: %s", exc)
+        if args.verbose:
+            raise
         return 1
-    print(f"\nSaved {len(result['clips'])} clips to: {result['folder']}")
-    for c in result["clips"]:
-        print(f"  #{c['rank']} {c['start_hms']} ({c['length']}s) {c['title']}")
+
+    print()
+    for clip in result["clips"]:
+        print(f"{clip['file']}  {clip['start_text'][:8]} to {clip['end_text'][:8]}  "
+              f"score {clip['score']:.2f}  {clip['title']}")
+    print(f"\nClips and clips.json are in: {result['workdir']}")
     return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,169 +1,239 @@
-"""Step 2: cheap per-second signals over the whole video (chat, heatmap, audio)."""
+"""Step 2: cheap whole-video signals (chat, heatmap, audio) as per-second series in 0-1."""
+
 from __future__ import annotations
 
 import json
+import math
 import re
+import subprocess
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 
-from .utils import log, require_binary
+from .utils import log, require_tool
 
 HYPE_WORDS = [
-    "lol", "lmao", "lmfao", "omg", "wtf", "clip", "clipped", "clip it", "w", "ww", "www", "ez", "gg",
-    "no way", "holy", "insane", "bro", "kekw", "lul", "omegalul", "pog", "pogchamp", "poggers",
-    "lets go", "let's go", "letsgo", "huge", "crazy", "what", "nooo", "noo", "yes",
+    "lol", "lmao", "lmfao", "omg", "wtf", "clip", "clip it", "clipped", "w", "ww", "www",
+    "ez", "gg", "no way", "holy", "insane", "bro", "kekw", "lul", "omegalul", "pog",
+    "pogchamp", "poggers",
 ]
-HYPE_EMOJI = ["😂", "🤣", "💀", "🔥", "😱", "😭", "❗", "‼", ":face_with_tears_of_joy:", ":fire:", ":skull:"]
-_HYPE_RE = re.compile(r"(?<![a-z])(" + "|".join(re.escape(w) for w in sorted(HYPE_WORDS, key=len, reverse=True)) + r")(?![a-z])")
+HYPE_SYMBOLS = ["?!", "😂", "🤣", "💀", "🔥"]
+_HYPE_RE = re.compile(
+    r"(?<![a-z0-9])(?:" + "|".join(re.escape(w) for w in sorted(HYPE_WORDS, key=len, reverse=True)) + r")(?![a-z0-9])"
+)
+PAID_RENDERERS = ("liveChatPaidMessageRenderer", "liveChatPaidStickerRenderer")
+TEXT_RENDERERS = ("liveChatTextMessageRenderer",) + PAID_RENDERERS + ("liveChatMembershipItemRenderer",)
+
+AUDIO_RATE = 16000
+SILENCE_DB = -80.0
+
+
+def n_seconds(duration: float) -> int:
+    return max(1, int(math.ceil(float(duration))))
 
 
 def hype_hits(text: str) -> int:
-    t = text.lower()
-    hits = len(_HYPE_RE.findall(t))
-    hits += sum(t.count(e) for e in HYPE_EMOJI)
-    hits += len(re.findall(r"[!?]{2,}", t))
-    return hits
+    lowered = text.lower()
+    return len(_HYPE_RE.findall(lowered)) + sum(lowered.count(sym) for sym in HYPE_SYMBOLS)
 
 
-# ---------------------------------------------------------------- chat
-def _runs_text(message: dict) -> str:
-    out = []
-    for r in (message or {}).get("runs", []):
-        if "text" in r:
-            out.append(r["text"])
-        elif "emoji" in r:
-            em = r["emoji"]
-            out.append(em.get("emojiId", "") if len(em.get("emojiId", "")) <= 2 else " ".join(em.get("shortcuts", [])[:1]))
-    return " ".join(out)
+def _message_text(renderer: dict) -> str:
+    parts = []
+    for run in (renderer.get("message") or {}).get("runs", []) or []:
+        if "text" in run:
+            parts.append(run["text"])
+        elif "emoji" in run:
+            emoji = run["emoji"]
+            shortcuts = emoji.get("shortcuts") or []
+            if emoji.get("isCustomEmoji"):
+                parts.append(f" {shortcuts[0]} " if shortcuts else "")
+            else:
+                parts.append(emoji.get("emojiId") or "")
+    return "".join(p for p in parts if p)
 
 
-def parse_chat(path: Path) -> list[tuple[float, str, bool]]:
-    """Return [(seconds, text, is_paid)] from a yt-dlp live_chat.json (JSON lines)
-    or a chat-downloader JSON list."""
-    raw = Path(path).read_text(encoding="utf-8", errors="replace").strip()
-    msgs: list[tuple[float, str, bool]] = []
-    if raw.startswith("["):  # chat-downloader format
-        for m in json.loads(raw):
-            t = m.get("time_in_seconds")
-            if t is None:
+def iter_chat(path: str | Path):
+    """Yield (offset_seconds, text, is_paid) from a yt-dlp live_chat JSON-lines file."""
+    with open(path, "r", encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
                 continue
-            msgs.append((float(t), m.get("message") or "", m.get("message_type") == "paid_message"))
-        return msgs
-    for line in raw.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            obj = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        replay = obj.get("replayChatItemAction")
-        if not replay:
-            continue
-        try:
-            t = int(replay.get("videoOffsetTimeMsec", 0)) / 1000.0
-        except (TypeError, ValueError):
-            continue
-        for action in replay.get("actions", []):
-            item = (action.get("addChatItemAction") or {}).get("item") or {}
-            if "liveChatTextMessageRenderer" in item:
-                msgs.append((t, _runs_text(item["liveChatTextMessageRenderer"].get("message")), False))
-            elif "liveChatPaidMessageRenderer" in item:
-                msgs.append((t, _runs_text(item["liveChatPaidMessageRenderer"].get("message")), True))
-            elif "liveChatMembershipItemRenderer" in item or "liveChatPaidStickerRenderer" in item:
-                msgs.append((t, "", True))
-    return msgs
+            try:
+                data = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            replay = data.get("replayChatItemAction")
+            if not isinstance(replay, dict):
+                continue
+            try:
+                offset = float(replay.get("videoOffsetTimeMsec", 0)) / 1000.0
+            except (TypeError, ValueError):
+                continue
+            for action in replay.get("actions", []) or []:
+                item = (action.get("addChatItemAction") or {}).get("item") or {}
+                for name in TEXT_RENDERERS:
+                    if name in item:
+                        yield offset, _message_text(item[name]), name in PAID_RENDERERS
+                        break
 
 
-def chat_series(path: Optional[Path], duration: float, delay: float = 8.0) -> Optional[np.ndarray]:
-    if not path:
+def chat_series(path: str | Path | None, duration: float, chat_delay: float = 8.0) -> np.ndarray | None:
+    """Raw chat activity per second, shifted back by chat_delay. None if there is no usable chat."""
+    if not path or not Path(path).is_file():
         return None
-    msgs = parse_chat(path)
-    if len(msgs) < 20:
-        log.info("Chat has only %d messages; skipping chat signal.", len(msgs))
+    size = n_seconds(duration)
+    series = np.zeros(size, dtype=np.float64)
+    count = 0
+    for offset, text, paid in iter_chat(path):
+        second = int(math.floor(offset - chat_delay))
+        if offset < 0 or second >= size:
+            continue
+        second = max(0, second)
+        series[second] += 1.0 + (3.0 if paid else 0.0) + 0.5 * hype_hits(text)
+        count += 1
+    if count < 5:
+        log.info("Signals: chat file has only %d messages, ignoring chat", count)
         return None
-    n = int(np.ceil(duration)) + 1
-    s = np.zeros(n)
-    for t, text, paid in msgs:
-        i = int(t - delay)  # chat reacts after the moment, so shift back
-        if 0 <= i < n:
-            s[i] += 1.0 + (3.0 if paid else 0.0) + 0.5 * hype_hits(text)
-    log.info("Chat: %d messages parsed.", len(msgs))
-    return s
+    log.info("Signals: chat parsed, %d messages", count)
+    return series
 
 
-# ---------------------------------------------------------------- heatmap
-def heatmap_series(heatmap: list, duration: float) -> Optional[np.ndarray]:
+def heatmap_series(heatmap: list | None, duration: float) -> np.ndarray | None:
+    """Interpolate YouTube's 'most replayed' points (value 0-1) to every second."""
     if not heatmap:
         return None
-    n = int(np.ceil(duration)) + 1
-    mids = np.array([(p["start_time"] + p["end_time"]) / 2 for p in heatmap], dtype=float)
-    vals = np.array([p["value"] for p in heatmap], dtype=float)
-    order = np.argsort(mids)
-    s = np.interp(np.arange(n), mids[order], vals[order])
-    log.info("Heatmap: %d points.", len(heatmap))
-    return s
+    points = []
+    for item in heatmap:
+        try:
+            middle = (float(item["start_time"]) + float(item["end_time"])) / 2.0
+            points.append((middle, float(item["value"])))
+        except (KeyError, TypeError, ValueError):
+            continue
+    if len(points) < 2:
+        return None
+    points.sort()
+    xs = np.array([p[0] for p in points])
+    ys = np.array([p[1] for p in points])
+    seconds = np.arange(n_seconds(duration)) + 0.5
+    return np.clip(np.interp(seconds, xs, ys), 0.0, 1.0)
 
 
-# ---------------------------------------------------------------- audio
-def audio_series(video: Path, duration: float, sr: int = 16000) -> Optional[np.ndarray]:
-    """Loudness in dB per second, computed by streaming PCM from ffmpeg."""
-    import subprocess
-
-    require_binary("ffmpeg")
-    cmd = ["ffmpeg", "-v", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    n = int(np.ceil(duration)) + 1
-    out = np.full(n, np.nan)
-    chunk = sr * 2  # one second of int16 mono
-    i = 0
-    assert proc.stdout is not None
-    while i < n:
-        buf = proc.stdout.read(chunk)
-        if not buf:
+def audio_db_series(video: str | Path, duration: float) -> np.ndarray | None:
+    """RMS loudness per second in dB (mono 16 kHz), decoded by ffmpeg."""
+    size = n_seconds(duration)
+    cmd = [
+        require_tool("ffmpeg"), "-v", "error", "-nostdin", "-i", str(video),
+        "-vn", "-ac", "1", "-ar", str(AUDIO_RATE), "-f", "s16le", "-",
+    ]
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError as exc:
+        log.warning("Signals: could not start ffmpeg for audio (%s)", exc)
+        return None
+    series = np.full(size, SILENCE_DB, dtype=np.float64)
+    block = AUDIO_RATE * 2  # bytes per second
+    second, got_any, pending = 0, False, b""
+    while True:
+        chunk = proc.stdout.read(block * 60)
+        if not chunk:
             break
-        x = np.frombuffer(buf, dtype=np.int16).astype(np.float32) / 32768.0
-        rms = float(np.sqrt(np.mean(x * x))) if x.size else 0.0
-        out[i] = 20 * np.log10(rms + 1e-6)
-        i += 1
+        pending += chunk
+        whole = len(pending) // block
+        if whole:
+            samples = np.frombuffer(pending[: whole * block], dtype="<i2").astype(np.float64)
+            samples = samples.reshape(whole, AUDIO_RATE) / 32768.0
+            rms = np.sqrt(np.mean(samples * samples, axis=1))
+            db = 20.0 * np.log10(np.maximum(rms, 1e-4))
+            take = min(whole, size - second)
+            if take > 0:
+                series[second: second + take] = db[:take]
+                got_any = True
+            second += whole
+            pending = pending[whole * block:]
     proc.stdout.close()
     proc.wait()
-    if i == 0:
-        log.info("No audio track found; skipping audio signal.")
+    if len(pending) >= block // 4 and second < size:
+        tail = np.frombuffer(pending[: len(pending) // 2 * 2], dtype="<i2").astype(np.float64) / 32768.0
+        series[second] = 20.0 * math.log10(max(float(np.sqrt(np.mean(tail * tail))), 1e-4))
+        got_any = True
+    if not got_any:
+        log.info("Signals: no audio stream found, ignoring audio")
         return None
-    out[np.isnan(out)] = np.nanmin(out[:i])
+    return np.maximum(series, SILENCE_DB)
+
+
+def _rolling_median(values: np.ndarray, window: int) -> np.ndarray:
+    size = len(values)
+    window = max(3, min(window, size if size % 2 else size - 1) | 1)
+    if size < 3:
+        return np.full(size, float(np.median(values)))
+    half = window // 2
+    padded = np.pad(values, half, mode="reflect") if size > half else np.pad(values, half, mode="edge")
+    view = np.lib.stride_tricks.sliding_window_view(padded, window)
+    out = np.empty(size)
+    step = 4096
+    for start in range(0, size, step):
+        out[start: start + step] = np.median(view[start: start + step], axis=1)
     return out
 
 
-# ---------------------------------------------------------------- normalisation
-def rolling_robust_z(s: np.ndarray, window: int = 300, cap: float = 6.0) -> np.ndarray:
-    """(x - rolling median) / rolling MAD, clipped to [0, cap] and scaled to 0-1.
-    Handles streams whose 'normal' chat speed or volume changes over time."""
-    s = np.asarray(s, dtype=float)
-    n = len(s)
-    if n == 0:
-        return s
-    w = max(3, min(window, n))
-    half = w // 2
-    padded = np.pad(s, (half, w - half - 1), mode="edge")
-    view = np.lib.stride_tricks.sliding_window_view(padded, w)
-    med = np.median(view, axis=1)
-    mad = np.median(np.abs(view - med[:, None]), axis=1)
-    scale = 1.4826 * mad
-    floor = max(1e-6, 0.05 * float(np.std(s)) if np.std(s) > 0 else 1e-6)
-    z = (s - med) / np.maximum(scale, floor)
-    return np.clip(z, 0, cap) / cap
+def rolling_robust_z(series: np.ndarray, window: int = 300) -> np.ndarray:
+    """z(t) = (s - rolling median) / (1.4826 * rolling MAD + eps), clipped to [0, 6], scaled to 0-1."""
+    values = np.asarray(series, dtype=np.float64)
+    if len(values) == 0:
+        return values
+    median = _rolling_median(values, window)
+    deviation = np.abs(values - median)
+    mad = _rolling_median(deviation, window)
+    # eps tied to the overall spread keeps flat stretches (MAD = 0) from exploding
+    eps = 0.25 * float(np.std(values)) + 1e-9
+    z = (values - median) / (1.4826 * mad + eps)
+    return np.clip(z, 0.0, 6.0) / 6.0
 
 
-def smooth(s: np.ndarray, k: int = 5) -> np.ndarray:
-    if k <= 1 or len(s) < k:
-        return s
-    kernel = np.ones(k) / k
-    return np.convolve(s, kernel, mode="same")
+def smooth(series: np.ndarray, window: int = 5) -> np.ndarray:
+    values = np.asarray(series, dtype=np.float64)
+    if len(values) < 2 or window <= 1:
+        return values
+    window = min(window, len(values))
+    kernel = np.ones(window) / window
+    half = window // 2
+    padded = np.pad(values, (half, window - 1 - half), mode="edge")
+    return np.convolve(padded, kernel, mode="valid")
 
 
-def minmax(s: np.ndarray) -> np.ndarray:
-    lo, hi = float(np.min(s)), float(np.max(s))
-    return np.zeros_like(s) if hi - lo < 1e-9 else (s - lo) / (hi - lo)
+def compute_signals(video: str | Path, info: dict, chat_path: str | Path | None,
+                    chat_delay: float = 8.0, window: int = 300) -> dict:
+    """Return {'chat','heatmap','audio'} -> normalized 0-1 per-second array, or None if missing."""
+    duration = float(info.get("duration") or 0.0)
+    signals: dict[str, np.ndarray | None] = {"chat": None, "heatmap": None, "audio": None}
+
+    try:
+        chat = chat_series(chat_path, duration, chat_delay)
+        if chat is not None:
+            signals["chat"] = smooth(rolling_robust_z(chat, window))
+        else:
+            log.info("Signals: no live chat, its weight is redistributed")
+    except Exception as exc:  # a broken signal must never stop the run
+        log.warning("Signals: chat failed (%s), continuing without it", exc)
+
+    try:
+        heat = heatmap_series(info.get("heatmap"), duration)
+        if heat is not None:
+            signals["heatmap"] = smooth(heat)
+            log.info("Signals: most-replayed heatmap found")
+        else:
+            log.info("Signals: no heatmap, its weight is redistributed")
+    except Exception as exc:
+        log.warning("Signals: heatmap failed (%s), continuing without it", exc)
+
+    try:
+        log.info("Signals: measuring audio loudness")
+        audio = audio_db_series(video, duration)
+        if audio is not None:
+            signals["audio"] = smooth(rolling_robust_z(audio, window))
+    except Exception as exc:
+        log.warning("Signals: audio failed (%s), continuing without it", exc)
+
+    return signals

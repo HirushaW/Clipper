@@ -1,149 +1,180 @@
-"""Step 1: get the video (download with yt-dlp, or use a local file) plus metadata and chat."""
+"""Step 1: get the video (yt-dlp download or local file), info.json and live chat."""
+
 from __future__ import annotations
 
 import hashlib
-import json
-from dataclasses import dataclass
+import os
+import re
 from pathlib import Path
-from typing import Optional
 
 from .config import Settings
-from .utils import log, media_duration, slugify
+from .utils import ffprobe, log, read_json, safe_name, write_json
 
-VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".mov", ".m4v", ".flv", ".ts", ".avi")
-
-
-@dataclass
-class Source:
-    video: Path
-    workdir: Path
-    title: str
-    duration: float
-    info: dict
-    chat_file: Optional[Path]
-
-    @property
-    def heatmap(self) -> list:
-        return self.info.get("heatmap") or []
+INFO_KEYS = (
+    "id", "title", "duration", "chapters", "heatmap", "uploader", "channel",
+    "webpage_url", "was_live", "live_status", "width", "height",
+)
 
 
-def is_url(text: str) -> bool:
-    return str(text).strip().lower().startswith(("http://", "https://"))
+def is_url(source: str) -> bool:
+    return bool(re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", source.strip()))
 
 
-def ingest(source: str, settings: Settings, progress=None) -> Source:
-    source = str(source).strip().strip('"')
-    if is_url(source):
-        return _from_url(source, settings, progress)
-    return _from_file(Path(source), settings)
+def _find_chat(workdir: Path) -> Path | None:
+    for path in sorted(workdir.glob("*.live_chat.json")):
+        if path.stat().st_size > 0:
+            return path
+    return None
 
 
-def _from_file(path: Path, settings: Settings) -> Source:
-    if not path.exists():
-        raise FileNotFoundError(f"File not found: {path}")
+def _job(workdir: Path, video: Path, info: dict) -> dict:
+    chat = _find_chat(workdir)
+    return {
+        "workdir": str(workdir),
+        "video": str(video),
+        "info": info,
+        "chat": str(chat) if chat else None,
+    }
+
+
+def _ingest_local(source: str, out_root: Path) -> dict:
+    path = Path(source).expanduser().resolve()
+    if not path.is_file():
+        raise FileNotFoundError(f"Video file not found: {source}")
     stat = path.stat()
-    key = hashlib.sha1(f"{path.resolve()}|{stat.st_size}|{int(stat.st_mtime)}".encode()).hexdigest()[:8]
-    workdir = Path(settings.out_dir) / f"{slugify(path.stem, 40)}_{key}"
+    digest = hashlib.sha1(f"{path.name}|{stat.st_size}|{int(stat.st_mtime)}".encode()).hexdigest()[:8]
+    workdir = out_root / f"{safe_name(path.stem, 40)}_{digest}"
     workdir.mkdir(parents=True, exist_ok=True)
-    # A chat file next to the video (same name + .live_chat.json) is picked up automatically.
-    chat = None
-    for cand in (path.with_suffix(".live_chat.json"), path.parent / (path.stem + ".live_chat.json")):
-        if cand.exists():
-            chat = cand
-            break
-    duration = media_duration(path)
-    info = {"title": path.stem, "duration": duration, "id": key}
-    (workdir / "info.json").write_text(json.dumps(info, indent=2))
-    log.info("Using local file %s (%.0f s)", path.name, duration)
-    return Source(video=path, workdir=workdir, title=path.stem, duration=duration, info=info, chat_file=chat)
+    info_path = workdir / "info.json"
+    if info_path.exists():
+        info = read_json(info_path)
+        if Path(info.get("local_path", "")).is_file():
+            log.info("Ingest: using cached info for local file %s", path.name)
+            return _job(workdir, Path(info["local_path"]), info)
+    probe = ffprobe(path)
+    if not probe["has_video"]:
+        raise ValueError(f"No video stream found in {path.name}")
+    if probe["duration"] <= 0:
+        raise ValueError(f"Could not read the duration of {path.name}")
+    info = {
+        "id": workdir.name,
+        "title": path.stem,
+        "duration": probe["duration"],
+        "width": probe["width"],
+        "height": probe["height"],
+        "chapters": None,
+        "heatmap": None,
+        "local_path": str(path),
+    }
+    write_json(info_path, info)
+    log.info("Ingest: local file %s (%.0f s, %dx%d)", path.name, probe["duration"], probe["width"], probe["height"])
+    return _job(workdir, path, info)
 
 
-def _ydl_opts(settings: Settings) -> dict:
-    h = int(settings.max_height)
-    opts = {
-        "format": f"bv*[height<={h}][ext=mp4]+ba[ext=m4a]/bv*[height<={h}]+ba/b[height<={h}]/b",
+def _ydl_options(settings: Settings, workdir: Path | None) -> dict:
+    height = settings.max_height
+    options = {
+        "format": f"bv*[height<={height}]+ba/b[height<={height}]/bv*+ba/b",
         "merge_output_format": "mp4",
         "noplaylist": True,
         "quiet": True,
         "no_warnings": False,
         "noprogress": True,
-        "retries": 10,
-        "fragment_retries": 10,
-        "concurrent_fragment_downloads": 4,
+        "writesubtitles": True,
+        "subtitleslangs": ["live_chat"],
+        "ignoreerrors": False,
+        "retries": 5,
+        "fragment_retries": 5,
     }
+    if workdir is not None:
+        options["outtmpl"] = {"default": str(workdir / "video.%(ext)s")}
     if settings.cookies_from_browser:
-        opts["cookiesfrombrowser"] = (settings.cookies_from_browser,)
-    if settings.cookies_file:
-        opts["cookiefile"] = settings.cookies_file
-    return opts
+        options["cookiesfrombrowser"] = (settings.cookies_from_browser,)
+    if settings.cookies:
+        options["cookiefile"] = settings.cookies
+    return options
 
 
-def _from_url(url: str, settings: Settings, progress=None) -> Source:
+def _ingest_url(source: str, settings: Settings, out_root: Path) -> dict:
     try:
         import yt_dlp
-    except ImportError as e:  # pragma: no cover
-        raise RuntimeError("yt-dlp is not installed: pip install -U \"yt-dlp[default]\"") from e
+    except ImportError as exc:
+        raise RuntimeError('yt-dlp is not installed. Run: pip install -U "yt-dlp[default]"') from exc
 
-    base = _ydl_opts(settings)
-    log.info("Reading video info ...")
-    with yt_dlp.YoutubeDL(base) as ydl:
-        info = ydl.extract_info(url, download=False)
-    if info.get("live_status") in ("is_live", "is_upcoming"):
-        raise RuntimeError("This stream is still live. Wait until it ends and the VOD is available, then try again.")
-
-    vid = info.get("id") or hashlib.sha1(url.encode()).hexdigest()[:8]
-    workdir = Path(settings.out_dir) / f"{slugify(info.get('title') or vid, 40)}_{vid}"
-    workdir.mkdir(parents=True, exist_ok=True)
-    clean = {k: info.get(k) for k in (
-        "id", "title", "uploader", "channel", "duration", "heatmap", "chapters",
-        "webpage_url", "live_status", "was_live", "view_count", "extractor_key",
-    )}
-    (workdir / "info.json").write_text(json.dumps(clean, indent=2, default=str))
-
-    video = workdir / "source.mp4"
-    if not video.exists():
-        log.info("Downloading video (max %sp). Long streams can take a while ...", settings.max_height)
-
-        def hook(d):
-            if progress and d.get("status") == "downloading":
-                total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
-                if total:
-                    progress(min(d.get("downloaded_bytes", 0) / total, 1.0), "Downloading video")
-
-        opts = dict(base, outtmpl=str(workdir / "source.%(ext)s"), progress_hooks=[hook])
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            ydl.download([url])
-        if not video.exists():
-            found = [p for p in workdir.glob("source.*") if p.suffix in VIDEO_EXTS]
-            if not found:
-                raise RuntimeError("Download finished but no video file was found.")
-            video = found[0]
-    else:
-        log.info("Video already downloaded, reusing %s", video)
-
-    chat = _download_chat(url, info, workdir, base)
-    duration = float(info.get("duration") or media_duration(video))
-    return Source(video=video, workdir=workdir, title=info.get("title") or vid, duration=duration,
-                  info=clean, chat_file=chat)
-
-
-def _download_chat(url: str, info: dict, workdir: Path, base: dict) -> Optional[Path]:
-    existing = list(workdir.glob("chat*.live_chat.json"))
-    if existing:
-        return existing[0]
-    subs = info.get("subtitles") or {}
-    if "live_chat" not in subs:
-        log.info("No chat replay for this video (fine: chat signal will be skipped).")
-        return None
-    log.info("Downloading chat replay ...")
-    import yt_dlp
-    opts = dict(base, skip_download=True, writesubtitles=True, subtitleslangs=["live_chat"],
-                outtmpl=str(workdir / "chat.%(ext)s"))
+    log.info("Ingest: reading video information from %s", source)
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            ydl.download([url])
-    except Exception as e:  # chat is a bonus signal; never fail the job because of it
-        log.warning("Chat download failed (%s). Continuing without chat.", e)
-        return None
-    found = list(workdir.glob("chat*.live_chat.json"))
-    return found[0] if found else None
+        with yt_dlp.YoutubeDL(_ydl_options(settings, None)) as ydl:
+            meta = ydl.extract_info(source, download=False)
+    except yt_dlp.utils.DownloadError as exc:
+        raise RuntimeError(_friendly_error(str(exc))) from exc
+    if meta.get("_type") == "playlist":
+        entries = [e for e in (meta.get("entries") or []) if e]
+        if not entries:
+            raise RuntimeError("The link is a playlist with no playable video")
+        meta = entries[0]
+    if meta.get("is_live"):
+        raise RuntimeError("This stream is still live. Wait until it ends, then clip the recording.")
+
+    video_id = safe_name(str(meta.get("id") or "video"), 40)
+    workdir = out_root / video_id
+    workdir.mkdir(parents=True, exist_ok=True)
+    video = workdir / "video.mp4"
+    info_path = workdir / "info.json"
+
+    if video.exists() and video.stat().st_size > 0 and info_path.exists():
+        log.info("Ingest: already downloaded, skipping (%s)", workdir)
+        return _job(workdir, video, read_json(info_path))
+
+    log.info("Ingest: downloading '%s' (max height %d). Long streams take a while.",
+             meta.get("title"), settings.max_height)
+    url = meta.get("webpage_url") or source
+    try:
+        with yt_dlp.YoutubeDL(_ydl_options(settings, workdir)) as ydl:
+            full = ydl.extract_info(url, download=True)
+    except yt_dlp.utils.DownloadError as exc:
+        raise RuntimeError(_friendly_error(str(exc))) from exc
+    if full.get("_type") == "playlist":
+        full = [e for e in full.get("entries") or [] if e][0]
+
+    if not video.exists():
+        others = [p for p in workdir.glob("video.*")
+                  if p.suffix.lower() in (".mkv", ".webm", ".mov", ".m4v", ".flv")]
+        if not others:
+            raise RuntimeError("Download finished but no video file was produced")
+        video = others[0]
+
+    info = {key: full.get(key) for key in INFO_KEYS}
+    if not info.get("duration"):
+        info["duration"] = ffprobe(video)["duration"]
+    probe = ffprobe(video)
+    info["width"], info["height"] = probe["width"], probe["height"]
+    write_json(info_path, info)
+
+    chat = _find_chat(workdir)
+    log.info("Ingest: done. heatmap=%s, live chat=%s",
+             "yes" if info.get("heatmap") else "no", "yes" if chat else "no")
+    return _job(workdir, video, info)
+
+
+def _friendly_error(message: str) -> str:
+    lowered = message.lower()
+    if "not a bot" in lowered or "sign in to confirm" in lowered:
+        hint = ("YouTube asked for a sign-in check. Use a local video file, run Clipper on "
+                "your own PC, or pass --cookies-from-browser for your own account.")
+    elif "challenge" in lowered or "javascript runtime" in lowered or "requested format" in lowered:
+        hint = 'yt-dlp needs a JS runtime for YouTube. Install deno and run: pip install -U "yt-dlp[default]"'
+    else:
+        hint = 'If YouTube changed something, update yt-dlp: pip install -U "yt-dlp[default]"'
+    return f"Download failed: {message}\nHint: {hint}"
+
+
+def ingest(source: str, settings: Settings, out_root: str | os.PathLike | None = None) -> dict:
+    """Return a job dict: workdir, video path, info (duration, chapters, heatmap), chat path."""
+    source = (source or "").strip().strip('"')
+    if not source:
+        raise ValueError("No source given. Paste a link or choose a video file.")
+    root = Path(out_root or settings.out).expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    if is_url(source):
+        return _ingest_url(source, settings, root)
+    return _ingest_local(source, root)

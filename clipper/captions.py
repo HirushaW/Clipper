@@ -1,127 +1,184 @@
-"""Burned-in caption files (.ass for styled 'word pop' captions, .srt for uploading)."""
+"""Step 7a: build .ass (burned in) and .srt (side file) captions from word timestamps."""
+
 from __future__ import annotations
 
+import sys
 from pathlib import Path
-from typing import Optional
 
-COLORS = {
-    "white": "FFFFFF", "yellow": "FFE600", "green": "39FF14", "cyan": "00FFFF", "red": "FF3B30",
-    "orange": "FF9500", "pink": "FF4FD8", "purple": "B388FF", "black": "000000",
-}
+from .config import COLORS
 
-
-def ass_color(name: str) -> str:
-    """'yellow' or '#RRGGBB' -> ASS '&H00BBGGRR'."""
-    hexv = COLORS.get(str(name).lower(), str(name).lstrip("#"))
-    if len(hexv) != 6:
-        hexv = "FFFFFF"
-    r, g, b = hexv[0:2], hexv[2:4], hexv[4:6]
-    return f"&H00{b}{g}{r}".upper()
+MAX_WORDS = 3
+PAUSE = 0.4
+BREAK_CHARS = ".,!?;:…"
 
 
-def _ts_ass(t: float) -> str:
-    t = max(0.0, t)
-    cs = int(round(t * 100))
-    h, cs = divmod(cs, 360000)
-    m, cs = divmod(cs, 6000)
-    s, cs = divmod(cs, 100)
-    return f"{h:d}:{m:02d}:{s:02d}.{cs:02d}"
+def default_font() -> tuple[str, bool]:
+    """Heavy font: Arial Black on Windows/macOS, DejaVu Sans Bold elsewhere (Linux, Colab)."""
+    if sys.platform.startswith("win") or sys.platform == "darwin":
+        return "Arial Black", False
+    return "DejaVu Sans", True
 
 
-def _ts_srt(t: float) -> str:
-    ms = int(round(max(0.0, t) * 1000))
-    h, ms = divmod(ms, 3600000)
-    m, ms = divmod(ms, 60000)
-    s, ms = divmod(ms, 1000)
-    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
-
-
-def _clean(word: str) -> str:
-    return word.replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", " ").strip()
-
-
-def group_words(words: list, clip_start: float, clip_end: float, max_words: int = 3,
-                max_gap: float = 0.4) -> list[list[dict]]:
-    """Words (absolute times) -> chunks of <=max_words with times relative to the clip."""
-    rel = []
-    for w in words:
-        if w["end"] <= clip_start or w["start"] >= clip_end:
+def clip_words(words: list[dict], clip_start: float, clip_end: float) -> list[dict]:
+    """Keep the words inside the clip and move their times to the clip clock (0 = clip start)."""
+    duration = clip_end - clip_start
+    out = []
+    previous_end = 0.0
+    for word in sorted(words, key=lambda w: w["start"]):
+        token = str(word.get("word", "")).strip()
+        if not token:
             continue
-        txt = _clean(w["word"])
-        if not txt:
+        start = word["start"] - clip_start
+        end = word["end"] - clip_start
+        if end <= 0 or start >= duration:
             continue
-        rel.append({"start": max(0.0, w["start"] - clip_start), "end": min(clip_end, w["end"]) - clip_start,
-                    "word": txt})
-    chunks: list[list[dict]] = []
-    cur: list[dict] = []
-    for w in rel:
-        if cur and (len(cur) >= max_words or w["start"] - cur[-1]["end"] > max_gap
-                    or cur[-1]["word"][-1:] in ".?!,"):
-            chunks.append(cur)
-            cur = []
-        cur.append(w)
-    if cur:
-        chunks.append(cur)
-    return chunks
+        start = max(0.0, start, previous_end)
+        end = min(duration, max(end, start + 0.05))
+        if end - start < 0.02:
+            continue
+        out.append({"start": start, "end": end, "word": token})
+        previous_end = end
+    return out
 
 
-def build_ass(words: list, clip_start: float, clip_end: float, size: tuple[int, int], path: Path,
-              position: str = "lower", font_scale: float = 1.0, color: str = "white",
-              highlight: str = "yellow", max_words: int = 3, center_y: Optional[int] = None,
-              uppercase: bool = True) -> int:
-    """Write an .ass file; returns number of caption events."""
-    W, H = size
-    font_size = int(round(min(W, H) * 0.075 * font_scale))
-    outline = max(3, font_size // 12)
-    if position == "upper":
-        align, margin_v = 8, int(H * 0.10)
-    elif position == "middle":
-        align, margin_v = 5, 0
-    else:
-        align, margin_v = 2, int(H * (0.22 if H > W else 0.10))
-    base, hi = ass_color(color), ass_color(highlight)
-    header = f"""[Script Info]
-ScriptType: v4.00+
-PlayResX: {W}
-PlayResY: {H}
-WrapStyle: 0
-ScaledBorderAndShadow: yes
+def group_words(words: list[dict]) -> list[list[dict]]:
+    """Groups of 1-3 words, broken on punctuation or pauses longer than 0.4 s."""
+    groups: list[list[dict]] = []
+    current: list[dict] = []
+    for word in words:
+        if current:
+            previous = current[-1]
+            if (
+                len(current) >= MAX_WORDS
+                or previous["word"][-1:] in BREAK_CHARS
+                or word["start"] - previous["end"] > PAUSE
+            ):
+                groups.append(current)
+                current = []
+        current.append(word)
+    if current:
+        groups.append(current)
+    return groups
 
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Clip,Arial Black,{font_size},{base},{base},&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,{outline},2,{align},{int(W*0.06)},{int(W*0.06)},{margin_v},1
 
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"""
-    pos_tag = f"{{\\an5\\pos({W // 2},{center_y})}}" if center_y is not None else ""
-    lines = []
-    chunks = group_words(words, clip_start, clip_end, max_words=max_words)
-    dur = clip_end - clip_start
-    for ci, chunk in enumerate(chunks):
-        next_start = chunks[ci + 1][0]["start"] if ci + 1 < len(chunks) else dur
-        chunk_end = min(next_start, chunk[-1]["end"] + 0.6, dur)
-        for k, w in enumerate(chunk):
-            st = w["start"]
-            en = chunk[k + 1]["start"] if k + 1 < len(chunk) else chunk_end
-            if en - st < 0.05:
+def caption_events(words: list[dict], clip_start: float, clip_end: float) -> list[dict]:
+    """One event per spoken word: the whole group is shown and the current word is highlighted.
+
+    Events never overlap, show at most 3 words, and use times relative to the clip start.
+    """
+    local = clip_words(words, clip_start, clip_end)
+    groups = group_words(local)
+    events = []
+    for g_index, group in enumerate(groups):
+        group_end = group[-1]["end"]
+        if g_index + 1 < len(groups):
+            # hold the caption a moment after the last word, but never into the next group
+            group_end = min(max(group_end, group[-1]["start"] + 0.25), groups[g_index + 1][0]["start"])
+        for index, word in enumerate(group):
+            start = word["start"]
+            end = group[index + 1]["start"] if index + 1 < len(group) else group_end
+            if end - start < 0.02:
                 continue
-            parts = []
-            for j, ww in enumerate(chunk):
-                t = ww["word"].upper() if uppercase else ww["word"]
-                parts.append(f"{{\\c{hi}}}{t}{{\\c{base}}}" if j == k else t)
-            lines.append(f"Dialogue: 0,{_ts_ass(st)},{_ts_ass(en)},Clip,,0,0,0,,{pos_tag}{' '.join(parts)}")
-    Path(path).write_text(header + "\n".join(lines) + "\n", encoding="utf-8")
-    return len(lines)
+            events.append({
+                "start": round(start, 3),
+                "end": round(end, 3),
+                "words": [w["word"] for w in group],
+                "active": index,
+            })
+    return events
 
 
-def build_srt(segments: list, clip_start: float, clip_end: float, path: Path) -> None:
-    out, n = [], 0
-    for s in segments:
-        if s["end"] <= clip_start or s["start"] >= clip_end:
-            continue
-        n += 1
-        a = max(0.0, s["start"] - clip_start)
-        b = min(clip_end, s["end"]) - clip_start
-        out.append(f"{n}\n{_ts_srt(a)} --> {_ts_srt(b)}\n{s['text'].strip()}\n")
-    Path(path).write_text("\n".join(out), encoding="utf-8")
+def _ass_time(seconds: float) -> str:
+    centis = int(round(max(0.0, seconds) * 100))
+    hours, rest = divmod(centis, 360000)
+    minutes, rest = divmod(rest, 6000)
+    secs, centis = divmod(rest, 100)
+    return f"{hours}:{minutes:02d}:{secs:02d}.{centis:02d}"
+
+
+def _srt_time(seconds: float) -> str:
+    millis = int(round(max(0.0, seconds) * 1000))
+    hours, rest = divmod(millis, 3600000)
+    minutes, rest = divmod(rest, 60000)
+    secs, millis = divmod(rest, 1000)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
+
+
+def _escape(text: str) -> str:
+    return text.replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", " ")
+
+
+def build_ass(events: list[dict], out_w: int, out_h: int, size: int = 80, color: str = "white",
+              highlight: str = "yellow", position: str = "lower", seam_y: int | None = None) -> str:
+    """Return the text of an ASS subtitle file sized for an out_w x out_h video."""
+    font, bold = default_font()
+    font_size = max(12, int(round(size * out_h / 1920.0)))
+    outline = max(2, int(round(6 * out_h / 1920.0)))
+    base, active = COLORS[color], COLORS[highlight]
+    margin_side = int(out_w * 0.06)
+
+    if seam_y is not None:
+        alignment, margin_v, pos_tag = 5, 0, f"{{\\pos({out_w // 2},{int(seam_y)})}}"
+    elif position == "upper":
+        alignment, margin_v, pos_tag = 8, int(out_h * 0.12), ""
+    elif position == "middle":
+        alignment, margin_v, pos_tag = 5, 0, ""
+    else:
+        alignment, margin_v, pos_tag = 2, int(out_h * 0.22), ""
+
+    lines = [
+        "[Script Info]",
+        "ScriptType: v4.00+",
+        f"PlayResX: {out_w}",
+        f"PlayResY: {out_h}",
+        "WrapStyle: 0",
+        "ScaledBorderAndShadow: yes",
+        "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
+        "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
+        "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+        f"Style: Default,{font},{font_size},&H00{base},&H000000FF,&H00000000,&H64000000,"
+        f"{-1 if bold else 0},0,0,0,100,100,0,0,1,{outline},2,{alignment},{margin_side},{margin_side},{margin_v},1",
+        "",
+        "[Events]",
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ]
+    for event in events:
+        parts = []
+        for index, word in enumerate(event["words"]):
+            text = _escape(word)
+            if index == event["active"]:
+                parts.append(f"{{\\c&H{active}&}}{text}{{\\c&H{base}&}}")
+            else:
+                parts.append(text)
+        lines.append(
+            f"Dialogue: 0,{_ass_time(event['start'])},{_ass_time(event['end'])},Default,,0,0,0,,"
+            f"{pos_tag}{' '.join(parts)}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def build_srt(words: list[dict], clip_start: float, clip_end: float) -> str:
+    """Plain SRT (one entry per 1-3 word group) for platforms that accept caption uploads."""
+    groups = group_words(clip_words(words, clip_start, clip_end))
+    blocks = []
+    for index, group in enumerate(groups, 1):
+        end = group[-1]["end"]
+        if index < len(groups):
+            end = min(end, groups[index][0]["start"])
+        end = max(end, group[0]["start"] + 0.05)
+        blocks.append(
+            f"{index}\n{_srt_time(group[0]['start'])} --> {_srt_time(end)}\n"
+            f"{' '.join(w['word'] for w in group)}\n"
+        )
+    return "\n".join(blocks)
+
+
+def write_captions(words: list[dict], clip_start: float, clip_end: float, ass_path: str | Path,
+                   srt_path: str | Path, out_w: int, out_h: int, **style) -> int:
+    """Write both files. Returns the number of caption events (0 means nothing to burn in)."""
+    events = caption_events(words, clip_start, clip_end)
+    Path(ass_path).write_text(build_ass(events, out_w, out_h, **style), encoding="utf-8")
+    Path(srt_path).write_text(build_srt(words, clip_start, clip_end), encoding="utf-8")
+    return len(events)

@@ -1,67 +1,118 @@
-"""Step 4: speech-to-text with faster-whisper, only on the candidate windows (fast on CPU)."""
+"""Step 4: transcribe only the candidate windows with faster-whisper (word timestamps)."""
+
 from __future__ import annotations
 
-import json
+import tempfile
 from pathlib import Path
-from typing import Optional
 
-from .utils import log, require_binary, run
+from .utils import log, read_json, require_tool, run, write_json
 
-_MODEL_CACHE: dict = {}
+_MODELS: dict = {}
+_UNAVAILABLE: dict = {}  # (size, device) -> reason, so a failed model start is reported only once
+EMPTY = {"segments": [], "words": [], "language": None}
 
 
-def _load_model(size: str, device: str):
-    try:
-        from faster_whisper import WhisperModel
-    except ImportError as e:  # pragma: no cover
-        raise RuntimeError("faster-whisper is not installed: pip install faster-whisper") from e
-    if device == "auto":
-        try:
-            import ctranslate2
-            device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
-        except Exception:
-            device = "cpu"
+def load_model(size: str, device: str = "auto"):
     key = (size, device)
-    if key not in _MODEL_CACHE:
-        compute = "float16" if device == "cuda" else "int8"
-        log.info("Loading Whisper '%s' on %s (%s). First time downloads the model ...", size, device, compute)
-        try:
-            _MODEL_CACHE[key] = WhisperModel(size, device=device, compute_type=compute)
-        except Exception as e:
-            if device == "cuda":
-                log.warning("GPU Whisper failed (%s); falling back to CPU.", e)
-                return _load_model(size, "cpu")
-            raise
-    return _MODEL_CACHE[key]
+    if key in _MODELS:
+        return _MODELS[key]
+    from faster_whisper import WhisperModel  # imported late: it is slow to import
 
-
-def transcribe_window(video: Path, start: float, end: float, workdir: Path, model_size: str = "small",
-                      language: Optional[str] = None, device: str = "auto") -> dict:
-    """Return {"segments": [{start,end,text}], "words": [{start,end,word}], "language"} with
-    times in seconds from the start of the full video. Cached on disk."""
-    cache = workdir / "transcripts" / f"{model_size}_{start:.1f}_{end:.1f}.json"
-    if cache.exists():
-        return json.loads(cache.read_text(encoding="utf-8"))
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    require_binary("ffmpeg")
-    wav = cache.with_suffix(".wav")
-    run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(video),
-         "-vn", "-ac", "1", "-ar", "16000", str(wav)])
-    model = _load_model(model_size, device)
-    segments, info = model.transcribe(
-        str(wav), language=language or None, word_timestamps=True, vad_filter=True,
-        vad_parameters={"min_silence_duration_ms": 500}, beam_size=5,
-    )
-    segs, words = [], []
-    for seg in segments:
-        segs.append({"start": round(seg.start + start, 3), "end": round(seg.end + start, 3), "text": seg.text.strip()})
-        for w in seg.words or []:
-            if w.word.strip():
-                words.append({"start": round(w.start + start, 3), "end": round(w.end + start, 3), "word": w.word.strip()})
-    result = {"segments": segs, "words": words, "language": info.language}
-    cache.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    log.info("Transcribe: loading Whisper model '%s' (first run downloads it)", size)
     try:
-        wav.unlink()
-    except OSError:
-        pass
+        model = WhisperModel(size, device=device, compute_type="int8")
+    except Exception as exc:
+        if device == "cpu":
+            raise
+        log.warning("Transcribe: model start with device '%s' failed (%s), trying CPU", device, exc)
+        model = WhisperModel(size, device="cpu", compute_type="int8")
+    _MODELS[key] = model
+    return model
+
+
+def extract_wav(video: str | Path, start: float, end: float, wav_path: str | Path) -> None:
+    run([
+        require_tool("ffmpeg"), "-y", "-v", "error", "-nostdin",
+        "-ss", f"{start:.3f}", "-i", str(video), "-t", f"{end - start:.3f}",
+        "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav_path),
+    ])
+
+
+def transcribe_window(video: str | Path, start: float, end: float, workdir: str | Path,
+                      model_size: str = "small", language: str | None = None,
+                      device: str = "auto") -> dict:
+    """Return {'segments': [...], 'words': [...], 'language'} with times on the full-video clock."""
+    workdir = Path(workdir)
+    cache = workdir / f"transcript_{int(round(start * 10))}_{int(round(end * 10))}_{model_size}_{language or 'auto'}.json"
+    if cache.exists():
+        return read_json(cache)
+
+    model = load_model(model_size, device)
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = Path(tmp) / "window.wav"
+        extract_wav(video, start, end, wav)
+
+        def _run(active_model):
+            segments, info = active_model.transcribe(
+                str(wav), language=language, word_timestamps=True, vad_filter=True, beam_size=5,
+            )
+            return list(segments), info
+
+        try:
+            segments, info = _run(model)
+        except Exception as exc:
+            if device == "cpu":
+                raise
+            # typical cause: CUDA / cuDNN libraries missing or mismatched
+            log.warning("Transcribe: GPU run failed (%s), retrying on CPU", exc)
+            _MODELS.pop((model_size, device), None)
+            model = load_model(model_size, "cpu")
+            _MODELS[(model_size, device)] = model
+            segments, info = _run(model)
+
+    result = {"segments": [], "words": [], "language": getattr(info, "language", None)}
+    for segment in segments:
+        text = (segment.text or "").strip()
+        if not text:
+            continue
+        result["segments"].append({
+            "start": round(segment.start + start, 3),
+            "end": round(segment.end + start, 3),
+            "text": text,
+        })
+        for word in segment.words or []:
+            token = (word.word or "").strip()
+            if not token:
+                continue
+            result["words"].append({
+                "start": round(word.start + start, 3),
+                "end": round(max(word.end, word.start + 0.02) + start, 3),
+                "word": token,
+            })
+    write_json(cache, result)
     return result
+
+
+def safe_transcribe(video, start, end, workdir, model_size="small", language=None, device="auto") -> dict:
+    """Never raises: on any failure the clip is still made, only without captions and text score."""
+    key = (model_size, device)
+    if key in _UNAVAILABLE:
+        return dict(EMPTY)
+    try:
+        if key not in _MODELS:
+            try:
+                load_model(model_size, device)
+            except ImportError:
+                _UNAVAILABLE[key] = "not installed"
+                log.warning("Transcribe: faster-whisper is not installed, so there will be no captions "
+                            "(pip install faster-whisper)")
+                return dict(EMPTY)
+            except Exception as exc:
+                _UNAVAILABLE[key] = str(exc)
+                log.warning("Transcribe: the Whisper model '%s' could not be loaded (%s). "
+                            "Continuing without captions and text score.", model_size, exc)
+                return dict(EMPTY)
+        return transcribe_window(video, start, end, workdir, model_size, language, device)
+    except Exception as exc:
+        log.warning("Transcribe: failed (%s), continuing without transcript for this window", exc)
+    return dict(EMPTY)

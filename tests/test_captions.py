@@ -1,45 +1,48 @@
 import subprocess
 
-from clipper.captions import ass_color, build_ass, build_srt, group_words
-from conftest import fake_words, needs_ffmpeg
+from clipper import captions
 
 
-def test_color():
-    assert ass_color("yellow") == "&H0000E6FF"
-    assert ass_color("#112233") == "&H00332211"
+def make_words():
+    text = "So this is the moment, right here! Nobody expected that to happen. What a play"
+    words, t = [], 100.0
+    for token in text.split():
+        words.append({"start": t, "end": t + 0.3, "word": token})
+        t += 0.35
+        if token.endswith("."):
+            t += 1.0
+    return words
 
 
-def test_group_words_relative_and_max():
-    tr = fake_words(100, 110)
-    chunks = group_words(tr["words"], 100, 110, max_words=3)
-    assert all(1 <= len(c) <= 3 for c in chunks)
-    assert chunks[0][0]["start"] >= 0 and chunks[-1][-1]["end"] <= 10
+def test_events_rules():
+    words = make_words()
+    events = captions.caption_events(words, 99.0, 110.0)
+    assert events
+    for event in events:
+        assert 1 <= len(event["words"]) <= 3
+        assert 0 <= event["start"] < event["end"] <= 11.0
+    for first, second in zip(events, events[1:]):
+        assert first["end"] <= second["start"] + 1e-9
+    assert abs(events[0]["start"] - 1.0) < 1e-6          # relative to the clip start
+    assert events[0]["words"] == ["So", "this", "is"]
+    groups = captions.group_words(captions.clip_words(words, 99.0, 110.0))
+    assert ["the", "moment,"] in [[w["word"] for w in g] for g in groups]  # breaks on punctuation
 
 
-def test_ass_no_overlap(tmp_path):
-    tr = fake_words(0, 10)
-    p = tmp_path / "c.ass"
-    n = build_ass(tr["words"], 0, 10, (1080, 1920), p)
-    assert n > 0
-    times = []
-    for line in p.read_text().splitlines():
-        if line.startswith("Dialogue:"):
-            _, st, en = line.split(",")[:3]
-            times.append((st, en))
-    to_s = lambda x: int(x.split(":")[0]) * 3600 + int(x.split(":")[1]) * 60 + float(x.split(":")[2])
-    for (a, b), (c, _) in zip(times, times[1:]):
-        assert to_s(b) <= to_s(c) + 1e-6
+def test_words_outside_clip_are_dropped():
+    events = captions.caption_events(make_words(), 101.0, 102.0)
+    assert all(event["end"] <= 1.0 for event in events)
+    assert captions.caption_events([], 0, 10) == []
 
 
-@needs_ffmpeg
 def test_ass_loads_in_ffmpeg(tmp_path):
-    tr = fake_words(0, 3)
-    build_ass(tr["words"], 0, 3, (320, 240), tmp_path / "c.ass")
-    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=320x240:duration=3",
-                    "-vf", "subtitles=c.ass", "-f", "null", "-"], cwd=tmp_path, check=True)
-
-
-def test_srt(tmp_path):
-    p = tmp_path / "c.srt"
-    build_srt([{"start": 5, "end": 7.5, "text": "hello"}], 4, 10, p)
-    assert "00:00:01,000 --> 00:00:03,500" in p.read_text()
+    words = make_words() + [{"start": 107.0, "end": 107.4, "word": "{weird}\\N"}]
+    count = captions.write_captions(words, 99.0, 110.0, tmp_path / "clip.ass", tmp_path / "clip.srt", 1080, 1920)
+    assert count > 0
+    assert "-->" in (tmp_path / "clip.srt").read_text(encoding="utf-8")
+    result = subprocess.run([
+        "ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=1080x1920:d=3:r=30",
+        "-vf", "subtitles=clip.ass", "-frames:v", "60", "-f", "null", "-",
+    ], cwd=tmp_path, capture_output=True)
+    assert result.returncode == 0, result.stderr.decode()
+    assert b"rror" not in result.stderr

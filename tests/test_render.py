@@ -2,57 +2,53 @@ import json
 
 import pytest
 
-from clipper.config import Settings, parse_webcam
+from clipper.config import Settings
 from clipper.render import render_clip
-from clipper.utils import ffprobe
-from conftest import needs_ffmpeg
-
-pytestmark = needs_ffmpeg
+from clipper import captions
+from conftest import probe
 
 
-def _size(p):
-    v = [s for s in ffprobe(p)["streams"] if s["codec_type"] == "video"][0]
-    a = [s for s in ffprobe(p)["streams"] if s["codec_type"] == "audio"]
-    return v["width"], v["height"], float(ffprobe(p)["format"]["duration"]), bool(a)
+@pytest.mark.parametrize("aspect,size", [("9:16", (1080, 1920)), ("1:1", (1080, 1080)), ("16:9", (1920, 1080))])
+def test_aspects(sample_video, tmp_path, aspect, size):
+    settings = Settings(source=str(sample_video), aspect=aspect)
+    out = render_clip(sample_video, 5.0, 11.0, tmp_path / "clip.mp4", settings, 1280, 720, True)
+    info = probe(out)
+    assert (info["width"], info["height"]) == size
+    assert info["has_audio"]
+    assert abs(info["duration"] - 6.0) <= 0.1
 
 
-@pytest.mark.parametrize("aspect,crop,expect", [
-    ("9:16", "center", (1080, 1920)), ("1:1", "fit", (1080, 1080)), ("16:9", "center", (1920, 1080)),
-    ("9:16", "face", (1080, 1920)),
-])
-def test_aspects(sample_video, tmp_path, aspect, crop, expect):
-    s = Settings(aspect=aspect, crop=crop).validate()
-    out = render_clip(sample_video, 10, 16, tmp_path / "o.mp4", s)
-    w, h, d, has_a = _size(out)
-    assert (w, h) == expect and has_a and abs(d - 6) < 0.15
+@pytest.mark.parametrize("crop", ["fit", "face"])
+def test_crop_modes(sample_video, tmp_path, crop):
+    settings = Settings(source=str(sample_video), crop=crop)
+    info = probe(render_clip(sample_video, 2.0, 7.0, tmp_path / "clip.mp4", settings, 1280, 720, True))
+    assert (info["width"], info["height"]) == (1080, 1920)
 
 
-def test_webcam_and_music(sample_video, sample_music, tmp_path):
-    s = Settings(aspect="9:16", webcam=parse_webcam("0.75,0,0.25,0.25"), music=str(sample_music)).validate()
-    out = render_clip(sample_video, 20, 28, tmp_path / "o.mp4", s)
-    w, h, d, has_a = _size(out)
-    assert (w, h) == (1080, 1920) and has_a and abs(d - 8) < 0.15
+def test_webcam_music_and_captions(sample_video, music_file, tmp_path):
+    settings = Settings(source=str(sample_video), webcam="0.7,0.05,0.25,0.3", music=str(music_file))
+    words = [{"start": 20.2 + i * 0.4, "end": 20.5 + i * 0.4, "word": w}
+             for i, w in enumerate("this is a caption test over the seam".split())]
+    captions.write_captions(words, 20.0, 28.0, tmp_path / "clip.ass", tmp_path / "clip.srt", 1080, 1920,
+                            seam_y=672)
+    out = render_clip(sample_video, 20.0, 28.0, tmp_path / "clip.mp4", settings, 1280, 720, True, "clip.ass")
+    info = probe(out)
+    assert (info["width"], info["height"]) == (1080, 1920)
+    assert info["has_audio"] and abs(info["duration"] - 8.0) <= 0.1
 
 
-def test_full_pipeline(sample_video, tmp_path, no_whisper):
-    from clipper.pipeline import run
-
-    s = Settings(clips=2, min_len=8, max_len=12, out_dir=str(tmp_path / "out")).validate()
-    res = run(str(sample_video), s)
-    assert len(res["clips"]) == 2
-    best = res["clips"][0]
-    assert best["start"] <= 62 <= best["end"]  # the loud burst wins
-    for c in res["clips"]:
-        w, h, d, _ = _size(c["file"])
-        assert (w, h) == (1080, 1920) and 8 <= d <= 12.8
-    manifest = json.loads((tmp_path / "out").glob("*/clips_9x16/clips.json").__next__().read_text())
-    assert manifest["clips"][0]["title"]
-
-
-def test_settings_validation():
-    with pytest.raises(ValueError):
-        Settings(clips=0).validate()
-    with pytest.raises(ValueError):
-        Settings(min_len=50, max_len=20).validate()
-    with pytest.raises(ValueError):
-        Settings(aspect="4:3").validate()
+def test_pipeline_end_to_end(sample_video, tmp_path):
+    from clipper.cli import main
+    code = main([str(sample_video), "--clips", "2", "--min-len", "8", "--max-len", "12",
+                 "--no-captions", "--weights", "text=0", "--out", str(tmp_path)])
+    assert code == 0
+    folder = next(p for p in tmp_path.iterdir() if p.is_dir())
+    report = json.loads((folder / "clips.json").read_text(encoding="utf-8"))
+    assert len(report["clips"]) == 2
+    assert report["signals_missing"] == ["chat", "heatmap"]
+    for clip in report["clips"]:
+        info = probe(folder / clip["file"])
+        assert 8 <= info["duration"] <= 12.1
+        assert "audio" in clip["contributions"]
+    best = report["clips"][0]
+    assert best["start"] <= 32 <= best["end"]          # the loud burst is inside the best clip

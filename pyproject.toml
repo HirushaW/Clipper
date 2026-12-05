@@ -4,23 +4,24 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "clipper"
-version = "0.1.0"
-description = "Free, local tool that turns long videos and streams into short captioned clips"
+version = "1.0.0"
+description = "Free tool that turns a long video or stream into short captioned clips"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
 dependencies = [
-  "yt-dlp[default]>=2026.11.23",
-  "faster-whisper>=1.2.1",
-  "numpy>=1.26",
-  "opencv-python-headless>=4.9",
-  "gradio>=5.0,<7",
-  "opentelemetry-api<1.46",
+    "yt-dlp[default]>=2026.11.23",
+    "faster-whisper>=1.2.1",
+    "numpy>=1.26",
+    "opencv-python-headless>=4.9",
+    "gradio>=5.0",
 ]
+
+[project.optional-dependencies]
+dev = ["pytest"]
 
 [project.scripts]
 clipper = "clipper.cli:main"
-clipper-ui = "clipper.webui:main"
 
 [tool.setuptools]
 packages = ["clipper"]
