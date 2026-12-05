@@ -27,7 +27,30 @@ Music you add must be royalty-free or licensed by you (YouTube Audio Library, Pi
 Free LLM tiers may use what you send to improve their products. Do not send a client's private
 transcripts there without the client's OK. Ollama runs fully offline.
 
-## Setup on Windows
+## Easiest way: click and run (no coding)
+
+### Option A: Google Colab (nothing to install, works on any laptop)
+
+1. Click **[Open Clipper in Colab](https://colab.research.google.com/github/HirushaW/Clipper/blob/main/notebooks/Clipper_Colab.ipynb)**.
+   (If that link doesn't open, download `Clipper_Colab.ipynb`, go to [colab.research.google.com](https://colab.research.google.com) and choose **File > Upload notebook**.)
+2. In **Step 2**, paste your link (or tick *upload_a_file*), tick *i_have_permission*, and choose your settings.
+3. Click **Runtime > Run all**. Your clips play at the bottom of the page and download as `clips.zip`.
+
+Optional: **Runtime > Change runtime type > T4 GPU** makes captions much faster. If YouTube says
+"confirm you're not a bot" on Colab, tick *upload_a_file* and use the video file instead.
+
+### Option B: Windows, double-click
+
+1. Download **Clipper.zip** and unzip it (right-click > *Extract All*).
+2. Open the folder and double-click **`Start Clipper.bat`**. If Windows shows "Windows protected
+   your PC", click **More info > Run anyway**.
+3. The first time, it installs Python, FFmpeg and everything else by itself (5 to 10 minutes),
+   then opens Clipper in your browser. Next time it starts in seconds.
+
+Keep the black window open while you use Clipper; close it to stop. Clips are saved in the
+`output` folder.
+
+## Setup on Windows by hand (if the .bat doesn't work)
 
 1. Install **Python 3.12** from python.org. Tick **"Add python.exe to PATH"** in the installer.
 2. Open PowerShell and install the helper programs.
@@ -51,16 +74,6 @@ transcripts there without the client's OK. Ollama runs fully offline.
 4. Open http://127.0.0.1:7860 in your browser.
 
 Next time you only need three lines: `cd Clipper`, `.\.venv\Scripts\Activate.ps1`, `python app.py`.
-
-## Setup on Google Colab (free)
-
-1. Open `notebooks/Clipper_Colab.ipynb` in Colab (`File > Open notebook > GitHub`, or `Upload`).
-2. Optional: `Runtime > Change runtime type > T4 GPU` makes captions faster. CPU works too.
-3. Run the cells from top to bottom. The last cell prints a `gradio.live` link. Open it.
-4. Clips are saved in `/content/Clipper/output`. Run the Google Drive cell if you want to keep them.
-
-Colab sessions stop after a period of inactivity, and YouTube sometimes blocks downloads from
-Colab's servers ("confirm you're not a bot"). If that happens, upload the video file in the UI.
 
 ## Using the web UI
 

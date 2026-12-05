@@ -159,10 +159,10 @@ def build_ui():
     return demo
 
 
-def launch(share: bool = False, port: int = 7860, host: str = "127.0.0.1") -> None:
+def launch(share: bool = False, port: int = 7860, host: str = "127.0.0.1", inbrowser: bool = False) -> None:
     setup_logging()
     Path(OUT_DIR).mkdir(exist_ok=True)
     demo = build_ui()
     demo.queue(default_concurrency_limit=1)
-    demo.launch(share=share, server_port=port, server_name=host,
+    demo.launch(share=share, server_port=port, server_name=host, inbrowser=inbrowser,
                 allowed_paths=[str(Path(OUT_DIR).resolve())])

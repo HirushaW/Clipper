@@ -14,11 +14,12 @@ def main() -> None:
     parser.add_argument("--share", action="store_true", help="create a public gradio.live link")
     parser.add_argument("--port", type=int, default=7860)
     parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--open", action="store_true", help="open the web page in your browser when ready")
     args = parser.parse_args()
 
     from clipper.webui import launch
 
-    launch(share=args.share or on_colab(), port=args.port, host=args.host)
+    launch(share=args.share or on_colab(), port=args.port, host=args.host, inbrowser=args.open)
 
 
 if __name__ == "__main__":
