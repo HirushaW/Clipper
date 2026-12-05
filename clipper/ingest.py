@@ -80,8 +80,6 @@ def _ydl_options(settings: Settings, workdir: Path | None) -> dict:
         "quiet": True,
         "no_warnings": False,
         "noprogress": True,
-        "writesubtitles": True,
-        "subtitleslangs": ["live_chat"],
         "ignoreerrors": False,
         "retries": 5,
         "fragment_retries": 5,
@@ -150,10 +148,28 @@ def _ingest_url(source: str, settings: Settings, out_root: Path) -> dict:
     info["width"], info["height"] = probe["width"], probe["height"]
     write_json(info_path, info)
 
+    if "live_chat" in (full.get("subtitles") or {}):
+        _download_chat(url, settings, workdir)
     chat = _find_chat(workdir)
     log.info("Ingest: done. heatmap=%s, live chat=%s",
              "yes" if info.get("heatmap") else "no", "yes" if chat else "no")
     return _job(workdir, video, info)
+
+
+def _download_chat(url: str, settings: Settings, workdir: Path) -> None:
+    """Download the live chat replay in its own call. yt-dlp turns a failed subtitle download
+    into a DownloadError for the whole job, so the chat (a bonus signal) must not share a call
+    with the video download."""
+    import yt_dlp
+
+    options = dict(_ydl_options(settings, workdir), skip_download=True, writesubtitles=True,
+                   subtitleslangs=["live_chat"])
+    log.info("Ingest: downloading the live chat replay")
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:
+            ydl.download([url])
+    except Exception as exc:
+        log.warning("Ingest: chat replay download failed (%s). Continuing without chat.", exc)
 
 
 def _friendly_error(message: str) -> str:

@@ -346,7 +346,8 @@ Laptop speed guide (CPU): download time + ~1–3 min of Whisper `small` per clip
 | `mediapipe` has no `solutions` | MediaPipe 1.x removed the legacy API | use the OpenCV face mode (default) |
 | Gemini/Groq 429 | free-tier rate limit | tool falls back to the heuristic; try later or use Ollama |
 | Audio/video out of sync after cut | stream copy on non-keyframes | always re-encode clips |
-| Web UI: `get_logger() takes 1 positional argument` | fastapi 0.165 (pulled in by Gradio) is incompatible with opentelemetry-api 1.46 | pin `opentelemetry-api<1.46` in requirements |
+| Web UI: `get_logger() takes 1 positional argument` | fastapi 0.165 (pulled in by Gradio) breaks with opentelemetry-api 1.46.0 (fixed in 1.46.1) | `opentelemetry-api!=1.46.0` in requirements |
+| Whole download fails with `Unable to download video subtitles for 'live_chat'` | yt-dlp turns a failed subtitle download into an error for the whole call | download the chat in a separate yt-dlp call wrapped in try/except |
 | Gradio fails to start behind a proxy (`startup-events failed`) | HTTP proxy intercepts localhost | set `NO_PROXY=127.0.0.1,localhost` |
 | Huge 4K downloads | default best format | `--max-height 1080` (default) or 720 |
 

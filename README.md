@@ -159,6 +159,8 @@ a rate limit, Clipper continues with its own ranking.
 | `cudnn` or CUDA errors | `--device cpu` |
 | Gemini or Groq error 429 | free-tier limit. Clipper falls back to its own ranking. Try later or use Ollama |
 | `ffmpeg was not found` | install FFmpeg and reopen the terminal |
+| Web page won't start: `get_logger() takes 1 positional argument` | `pip install -U opentelemetry-api` (version 1.46.0 of that library broke Gradio; requirements.txt now skips it) |
+| A video with no sound, chat or heatmap | Clipper spreads the clips evenly through the video |
 
 Speed guide for a laptop CPU: download time plus about 1 to 3 minutes of Whisper `small` for each
 minute of candidate video.
@@ -180,7 +182,7 @@ Do not re-upload clips of other people's content to your own channel for money w
 ## What was tested
 
 Version 1.0 was built and tested on Linux with Python 3.13, FFmpeg 6.1, yt-dlp 2026.11.23,
-faster-whisper 1.2.1 and Gradio 6.33.0. The 30 automated tests pass. They cover settings, local
+faster-whisper 1.2.1 and Gradio 6.33.0. The 32 automated tests pass. They cover settings, local
 file ingest, chat, heatmap and audio signals, scoring, the optional LLM (with a mocked reply),
 captions, every layout (9:16, 1:1, 16:9, fit, face, webcam, music) and the full pipeline. The web
 UI was also started and run by hand on the sample video.

@@ -104,7 +104,7 @@ def final_heuristic(heuristic: float, used: dict, weights: dict, text: float | N
     w_text = weights.get("text", 0.0)
     if text is None or w_text <= 0:
         return heuristic
-    base = sum(weights[name] for name in used)
+    base = sum(weights.get(name, 1.0) for name in used)
     return (heuristic * base + w_text * text) / (base + w_text)
 
 

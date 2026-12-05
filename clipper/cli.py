@@ -102,6 +102,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{clip['file']}  {clip['start_text'][:8]} to {clip['end_text'][:8]}  "
               f"score {clip['score']:.2f}  {clip['title']}")
     print(f"\nClips and clips.json are in: {result['workdir']}")
+    if settings.captions and result["clips"] and not any(c["captions_burned_in"] for c in result["clips"]):
+        print("Note: no captions were added (speech-to-text could not run or found no speech; see the log above).")
     return 0
 
 

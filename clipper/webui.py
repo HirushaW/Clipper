@@ -71,6 +71,9 @@ def _run(url, file, permission, clips, min_len, max_len, aspect, crop, captions,
         rows.append(f"| {index} | {clip['start_text'][:8]} to {clip['end_text'][:8]} | "
                     f"{clip['score']:.2f} | {title} | {reason} |")
     summary = "\n".join(rows) + f"\n\nSaved in `{result['workdir']}`"
+    if settings.captions and result["clips"] and not any(c["captions_burned_in"] for c in result["clips"]):
+        summary += ("\n\n**Note:** no captions were added. Speech-to-text could not run or found no speech. "
+                    "The first run needs internet to download the Whisper model; see the terminal for details.")
     files = [result["report"]] + [clip["path"] for clip in result["clips"]]
     return gallery, files, summary
 

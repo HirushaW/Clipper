@@ -89,7 +89,18 @@ def run_pipeline(settings: Settings, progress: Progress | None = None) -> dict:
 
     # 3. heuristic score and candidate windows
     step(0.30, "Step 3/7: scoring every second and picking candidate moments")
-    score, used = scoring.combine(signals, settings.weights)
+    usable = [name for name in ("chat", "heatmap", "audio")
+              if signals.get(name) is not None and settings.weights.get(name, 0) > 0]
+    if not usable:
+        # e.g. a silent local file with no chat or heatmap: spread the clips evenly
+        log.warning("Scoring: no usable chat, heatmap or audio signal, so clips are spread evenly")
+        size = max(1, int(np.ceil(duration)))
+        even_spread = np.zeros(size)
+        for k in range(1, settings.clips + 1):
+            even_spread[min(size - 1, int(size * k / (settings.clips + 1)))] = 1.0
+        score, used = scoring.combine({"even": even_spread}, {"even": 1.0})
+    else:
+        score, used = scoring.combine(signals, settings.weights)
     log.info("Scoring: signals used %s", ", ".join(f"{k}={v:.2f}" for k, v in used.items()))
     windows = scoring.top_windows(score, settings.clips * 3, min_len, max_len)
     if not windows:
@@ -112,7 +123,7 @@ def run_pipeline(settings: Settings, progress: Progress | None = None) -> dict:
         parts = scoring.contributions(signals, used, window["start"], window["end"])
         heuristic = scoring.final_heuristic(window["heuristic"], used, settings.weights, text_value)
         if text_value is not None and settings.weights.get("text", 0) > 0:
-            base = sum(settings.weights[name] for name in used)
+            base = sum(settings.weights.get(name, 1.0) for name in used)
             total = base + settings.weights["text"]
             parts = {name: value * base / total for name, value in parts.items()}
             parts["text"] = settings.weights["text"] * text_value / total
@@ -196,7 +207,7 @@ def run_pipeline(settings: Settings, progress: Progress | None = None) -> dict:
         title = cand["title"] or _heuristic_title(text, f"{base_title} (clip {number})")
         reason = cand["reason"]
         if not reason:
-            strongest = max(cand["contributions"].items(), key=lambda kv: kv[1])[0] if cand["contributions"] else "audio"
+            strongest = max(cand["contributions"].items(), key=lambda kv: kv[1])[0] if cand["contributions"] else "none (clips spread evenly)"
             reason = f"Strongest signal: {strongest}. Peak near {fmt_time(cand['peak'])[:8]}."
         clips.append({
             "file": f"{name}.mp4",
