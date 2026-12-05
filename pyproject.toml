@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "clipper"
+version = "1.0.0"
+description = "Free tool that turns a long video or stream into short captioned clips"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+    "yt-dlp[default]>=2026.11.23",
+    "faster-whisper>=1.2.1",
+    "numpy>=1.26",
+    "opencv-python-headless>=4.9",
+    "gradio>=5.0",
+    "opentelemetry-api!=1.46.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+clipper = "clipper.cli:main"
+
+[tool.setuptools]
+packages = ["clipper"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
