@@ -42,17 +42,15 @@ Use the **same Google account that owns your YouTube channel** in every step.
    moment. (If you missed it: open the client, add a new secret, and download again.)
 4. You get a file named like `client_secret_123-abc.apps.googleusercontent.com.json`. Keep it private.
 
-## Step 6. Open the notebook and add the file as a secret
+## Step 6. Open the notebook
 1. Open the notebook in Colab:
    <https://colab.research.google.com/github/HirushaW/Clipper/blob/main/online/notebooks/Clipper_Online_Colab.ipynb>
 2. **File > Save a copy in Drive**, so your settings stay. Work in that copy from now on.
-3. Click the **key icon** (Secrets) in the left bar > **Add new secret**.
-   - Name: `CLIENT_SECRET_JSON`
-   - Value: open the downloaded JSON file in Notepad, copy **all** of it, paste it here.
-   - Switch **Notebook access** on.
+3. The first time you run cell 2 it asks you to **upload the JSON file** from step 5. It keeps it in
+   **My Drive > ClipperOnline**, so you upload it only once.
 
-(No secret? The notebook asks you to upload the JSON file instead. That works too, but you'd
-upload it every time.)
+(Optional instead of uploading: click the **key icon** (Secrets) in Colab's left bar > **Add new secret**,
+name `CLIENT_SECRET_JSON`, paste the whole JSON file as the value, and switch **Notebook access** on.)
 
 ## Step 7 (optional). Free AI titles
 The tool works without AI. With a free key, an AI re-ranks the moments and writes titles.
@@ -77,7 +75,8 @@ Then choose `groq` or `gemini` in step 4 of the notebook.
 5. **Tick all boxes** > **Continue**.
 6. The next page **won't load** ("This site can't be reached", address starts with
    `http://localhost/?...code=...`). That's correct. **Copy the whole address** from the address
-   bar, go back to Colab, paste it into the box, and press Enter.
+   bar at the top of that page, go back to Colab, paste it into the box, and press Enter.
+   Don't type your email into the box. If you paste the wrong thing, the box asks again.
 7. You see `Signed in as: <your channel>`. Done.
 
 The code in that address works once and only for a few minutes. If the cell says sign-in failed,
@@ -105,6 +104,7 @@ just run cell 2 again.
 | "An API is not switched on" | Step 2: enable both APIs, wait 2 minutes, run again. |
 | "This OAuth client is a 'Web application'" | Step 5: create a **Desktop app** client. |
 | "access_denied" / "has not completed the Google verification process" | Step 4: add your Gmail as a test user. |
+| "Google Drive did not connect" / "mount failed" | The cell carries on without Drive (you'll sign in again next session). To fix: Runtime > Disconnect and delete runtime, run cell 2 again and allow Drive access for the same Google account. |
 | "This video belongs to another channel" | You signed in with a different account. Delete `My Drive/ClipperOnline/youtube_token.json` and run cell 2 again. |
 | "No retention data yet" / "No finished caption track yet" | Normal right after a stream. Try again in 1-2 days. |
 | "Public extras skipped: ... not a bot" | YouTube blocked the chat-replay reader on Colab. Record the chat live next time (cell 3). |

@@ -139,6 +139,9 @@ def analyze(video: str, youtube, analytics, options: Options | None = None, log=
         if extras["error"]:
             notes.append("Public extras (chat replay / most replayed) skipped: " + extras["error"])
         heatmap = extras["heatmap"]
+        if not extras["error"] and not heatmap and not retention:
+            notes.append("YouTube shows no public 'most replayed' graph for this video (it needs enough "
+                         "views), so that signal was not used.")
         if extras["chat_file"]:
             found = chatmod.read_chat(extras["chat_file"])
             log(f"    {len(found)} messages from the chat replay")
@@ -210,6 +213,9 @@ def analyze(video: str, youtube, analytics, options: Options | None = None, log=
         notes.append("AI titles were not used this time (see the message above); titles are the first words said.")
 
     chosen = sorted(candidates, key=lambda c: -c["final_score"])[: opts.clips]
+    if len(chosen) < opts.clips:
+        notes.append(f"Only {len(chosen)} moments stood out (you asked for {opts.clips}). The rest of the "
+                     "video looks flat in the signals that were available.")
     for rank, cand in enumerate(chosen, start=1):
         cand["rank"] = rank
     return {

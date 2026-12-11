@@ -83,6 +83,31 @@ def smooth(series: np.ndarray, window: int = 5) -> np.ndarray:
     return np.convolve(padded, kernel, mode="valid")
 
 
+def excess_series(raw: np.ndarray, smooth_s: int = 5, window: int = 300) -> np.ndarray | None:
+    """Graded 0-1 'how far above normal' per second, for counts like chat messages or hype words.
+
+    rate   = counts smoothed over `smooth_s` seconds
+    base   = rolling median of the rate over `window` seconds (the normal level around then)
+    excess = (rate - base) / (base + overall mean rate)   -> relative jump, works for quiet
+             and busy streams and for sparse signals (a z-score saturates there: any single
+             hit becomes the maximum, so every moment ties)
+    Scaled so the 99th percentile of the positive excess is 1, then clipped to 0-1.
+    """
+    values = np.asarray(raw, dtype=np.float64)
+    if len(values) == 0 or not values.any():
+        return None
+    rate = smooth(values, smooth_s)
+    base = _rolling_median(rate, window)
+    excess = np.clip(rate - base, 0.0, None) / (base + float(rate.mean()) + 1e-9)
+    positive = excess[excess > 0]
+    if len(positive) == 0:
+        return None
+    top = float(np.percentile(positive, 99))
+    if top <= 0:
+        return None
+    return np.clip(excess / top, 0.0, 1.0)
+
+
 # ---------------------------------------------------------------- chat
 
 def chat_series(messages: list, duration: float, delay: float = 8.0) -> np.ndarray | None:
@@ -105,7 +130,7 @@ def chat_series(messages: list, duration: float, delay: float = 8.0) -> np.ndarr
         used += 1
     if used < MIN_CHAT_MESSAGES:
         return None
-    return smooth(rolling_robust_z(raw), 5)
+    return excess_series(raw, smooth_s=5)
 
 
 def marker_series(markers: list[float], duration: float, delay: float = 8.0,
@@ -239,6 +264,4 @@ def transcript_series(cues: list[dict], duration: float) -> np.ndarray | None:
         b = min(size, max(a + 1, int(math.ceil(cue["end"]))))
         if b > a:
             raw[a:b] += hits / (b - a)
-    if not raw.any():
-        return None
-    return smooth(rolling_robust_z(raw), 7)
+    return excess_series(raw, smooth_s=10)

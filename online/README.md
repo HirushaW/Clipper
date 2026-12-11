@@ -14,8 +14,9 @@ them online in YouTube Studio. Runs free in Google Colab. Setup: **[SETUP.md](SE
 | Public "most replayed" graph | yt-dlp (only used when your retention data is missing) | no |
 
 ## How it scores
-1. Each signal becomes a 0-1 value per second. Chat and captions are compared with the 5 minutes
-   around them (rolling robust z-score), so busy and quiet streams compare fairly. Chat is moved
+1. Each signal becomes a 0-1 value per second. Chat and captions are compared with the normal level
+   in the 5 minutes around them (relative jump above the rolling median, scaled by its 99th
+   percentile), so busy and quiet streams compare fairly and sparse signals stay graded. Chat is moved
    back 8 s because people type after they see something. Retention and "most replayed" use the
    bumps above their own trend; the first 3 % and last 2 % of the video are ignored.
 2. Weighted sum (default: chat 0.4, retention 0.3, captions 0.2, viewers 0.1, `!clip` 0.5); missing

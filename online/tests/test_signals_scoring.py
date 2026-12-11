@@ -80,3 +80,26 @@ def test_snap_to_cues_stays_in_limits():
     assert 20 <= b - a <= 60 and a <= 101.0 and b >= 140.0
     a, b = scoring.snap_to_cues(290.0, 300.0, [], 20, 60, 300)
     assert b - a == 20 and b == 300.0
+
+
+def test_sparse_transcript_gives_graded_scores_not_ties():
+    # Real-run finding: with only captions, a few long hype stretches all scored 1.00 and tied.
+    cues = [{"start": float(t), "end": t + 3.0, "text": "[Music]"} for t in range(0, 11000, 3)]
+    for start, per_cue in ((2000, 3), (5000, 1), (8000, 2)):
+        for t in range(start, start + 60, 3):
+            cues[t // 3]["text"] = " ".join(["wow haha!"] * per_cue)
+    series = signals.transcript_series(cues, 11000)
+    score, _ = scoring.combine({"transcript": series})
+    wins = scoring.top_windows(score, 10, 40, 120)
+    order = [int(w["peak"]) // 1000 for w in wins[:3]]
+    assert order == [2, 8, 5]                       # strongest stretch first
+    scores = [round(w["score"], 2) for w in wins[:3]]
+    assert len(set(scores)) == 3 and max(scores) <= 1.0  # graded, no ties at 1.00
+
+
+def test_chat_quiet_stream_still_graded():
+    msgs = [(float(t), "hi", False) for t in range(0, 3600, 60)]          # very quiet chat
+    msgs += [(1000 + i, "lol", False) for i in range(10)]
+    msgs += [(2500 + i, "lol lol", False) for i in range(20)]
+    series = signals.chat_series(sorted(msgs), 3600, delay=0)
+    assert series[2505] > series[1005] > series[500]

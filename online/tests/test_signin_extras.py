@@ -77,8 +77,8 @@ def test_finish_sign_in_from_pasted_address(monkeypatch):
 
 
 def test_finish_sign_in_bare_code_and_missing_analytics_is_ok(monkeypatch, capsys):
-    creds, seen, _ = _finish(monkeypatch, " 4/0XYZ ", SCOPES[0])
-    assert seen["code"] == "4/0XYZ"
+    creds, seen, _ = _finish(monkeypatch, " 4/0AXYZ1234567890abcdef ", SCOPES[0])
+    assert seen["code"] == "4/0AXYZ1234567890abcdef"
     assert "Analytics permission was not ticked" in capsys.readouterr().out
 
 
@@ -91,6 +91,8 @@ def test_finish_sign_in_missing_youtube_scope_fails(monkeypatch):
     ("", "Nothing was pasted"),
     ("http://localhost/?error=access_denied", "refused"),
     ("http://localhost/?state=1", "no 'code='"),
+    ("hirusha@gmail.com", "email address"),
+    ("abc", "doesn't look like"),
 ])
 def test_bad_pastes(pasted, match):
     flow, _ = youtube_api.start_sign_in(DESKTOP)

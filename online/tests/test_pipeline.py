@@ -195,3 +195,10 @@ def test_ai_prompt_stays_small():
               "chat_sample": ["lol " * 30] * 12} for i in range(1, 36)]
     prompt = llm.build_prompt(cands[: llm.MAX_CANDIDATES])
     assert len(prompt) < 16000  # roughly 4,000 tokens, under Groq's free 8K tokens/minute
+
+
+def test_fewer_moments_than_asked_is_explained(tmp_path):
+    yt, an = services(RoutingHttp(_routes()))
+    result = pipeline.analyze(VID, yt, an, _opts(tmp_path, clips=30), log=lambda *_: None)
+    if len(result["clips"]) < 30:
+        assert any("moments stood out" in n for n in result["notes"])

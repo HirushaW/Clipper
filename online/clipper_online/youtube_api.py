@@ -100,6 +100,10 @@ def _extract_code(pasted: str) -> str:
     value = (pasted or "").strip().strip('"').strip("'")
     if not value:
         raise ClipperError("Nothing was pasted. Copy the whole address from the browser bar.")
+    if "@" in value and "code=" not in value:
+        raise ClipperError("That looks like an email address. Don't type your email here: after you press "
+                           "Continue on Google's page, a page that does NOT load opens. Copy the address "
+                           "from the top of that page (it starts with http://localhost) and paste it.")
     if "code=" in value:
         query = parse_qs(urlparse(value).query)
         if "error" in query:
@@ -112,6 +116,9 @@ def _extract_code(pasted: str) -> str:
             raise ClipperError(f"Google refused the sign-in: {query['error'][0]}. Run the sign-in cell again.")
         raise ClipperError("That address has no 'code=' in it. Copy the address of the page that opened "
                            "after you pressed Continue (it starts with http://localhost).")
+    if " " in value or len(value) < 20:
+        raise ClipperError("That doesn't look like the address or code from Google. Copy the whole address "
+                           "of the page that did not load (it starts with http://localhost).")
     return value  # the user pasted only the code
 
 
@@ -198,11 +205,11 @@ def explain_http_error(exc) -> str:
     if status == 401:
         return "Your sign-in expired. Run the sign-in cell again."
     if status == 403:
-        return (f"YouTube said no ({reason or 'forbidden'}): {message}. This usually means the video is not on "
-                "the channel you signed in with, or a permission box was not ticked at sign-in.")
+        return (f"YouTube said no ({reason or 'forbidden'}). Usually the video is not on the channel you "
+                "signed in with, or a permission box was not ticked at sign-in.")
     if status == 404:
         return f"Not found ({reason or 'notFound'}): {message}."
-    return f"YouTube API error {status} ({reason}): {message}"
+    return f"YouTube API error {status} ({reason}): {message[:160]}"
 
 
 # ------------------------------------------------------------------ reads
