@@ -44,7 +44,7 @@ Use the **same Google account that owns your YouTube channel** in every step.
 
 ## Step 6. Open the notebook
 1. Open the notebook in Colab:
-   <https://colab.research.google.com/github/HirushaW/Clipper/blob/main/online/notebooks/Clipper_Online_Colab.ipynb>
+   <https://colab.research.google.com/github/HirushaW/Clipper/blob/main/notebooks/Clipper_Online_Colab.ipynb>
 2. **File > Save a copy in Drive**, so your settings stay. Work in that copy from now on.
 3. The first time you run cell 2 it asks you to **upload the JSON file** from step 5. It keeps it in
    **My Drive > ClipperOnline**, so you upload it only once.

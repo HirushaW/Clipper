@@ -78,7 +78,7 @@ def load_client_config(text_or_path: str) -> dict:
                            "(APIs & Services > Credentials > your Desktop client > Download JSON).") from exc
     if "web" in config and "installed" not in config:
         raise ClipperError("This OAuth client is a 'Web application'. Create a new OAuth client of type "
-                           "'Desktop app' and use its JSON instead (see SETUP.md, step 5).")
+                           "'Desktop app' and use its JSON instead (see docs/ONLINE_SETUP.md, step 5).")
     if "installed" not in config or "client_id" not in config["installed"]:
         raise ClipperError("This JSON is not an OAuth client file. Use the file from Google Cloud > "
                            "Credentials > OAuth 2.0 Client IDs > Desktop app > Download JSON.")
@@ -201,7 +201,7 @@ def explain_http_error(exc) -> str:
         return "Daily YouTube API quota used up. It resets at midnight Pacific Time; try again tomorrow."
     if reason == "accessNotConfigured" or "has not been used in project" in message or "disabled" in message:
         return ("An API is not switched on in your Google Cloud project. Enable both 'YouTube Data API v3' and "
-                "'YouTube Analytics API' (SETUP.md, step 2), wait 2 minutes, and run again.")
+                "'YouTube Analytics API' (docs/ONLINE_SETUP.md, step 2), wait 2 minutes, and run again.")
     if status == 401:
         return "Your sign-in expired. Run the sign-in cell again."
     if status == 403:
