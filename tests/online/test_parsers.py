@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from clipper_online import chat, timeutil, transcript
+from clipper.online import chat, timeutil, transcript
 
 
 def test_iso_duration():

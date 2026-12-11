@@ -20,8 +20,8 @@ MAX_CHARS = 600         # per candidate: keeps one request under Groq's free 8K 
 MAX_CANDIDATES = 15
 
 SYSTEM_PROMPT = (
-    "You help a streamer pick the best moments of their own live stream for YouTube Shorts. "
-    "For each candidate you get what the streamer said and some chat reactions. Score each from 0 to 10 "
+    "You help a creator pick the best moments of a long video or live stream for YouTube Shorts. "
+    "For each candidate you get what was said and some chat reactions. Score each from 0 to 10 "
     "for how well it would hold a viewer on Shorts (funny, surprising, emotional, a clear mini-story or a "
     "strong hook). Write a short catchy title (max 60 characters, no hashtags, in the same language as the "
     "transcript) and a one-sentence reason. "
@@ -37,7 +37,7 @@ def build_prompt(candidates: list[dict]) -> str:
             said = said[:MAX_CHARS] + " ..."
         chat = " | ".join(cand.get("chat_sample") or []) or "(no chat)"
         blocks.append(f"### id={cand['id']} ({cand['start_hms']} to {cand['end_hms']})\n"
-                      f"Streamer said: {said}\nChat: {chat[:300]}")
+                      f"Said: {said}\nChat: {chat[:300]}")
     return "\n\n".join(blocks) + "\n\nReturn the JSON array now, one object per id."
 
 
@@ -55,7 +55,7 @@ def extract_json_array(text: str):
 
 
 def _post(url: str, payload: dict, api_key: str) -> dict:
-    headers = {"Content-Type": "application/json", "User-Agent": "clipper-online/1.0",
+    headers = {"Content-Type": "application/json", "User-Agent": "clipper/2.0",
                "Authorization": f"Bearer {api_key}"}
     request = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
     with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
@@ -73,7 +73,7 @@ def rerank(candidates: list[dict], provider: str, api_key: str, model: str | Non
         log(f"AI: unknown provider '{provider}', skipping titles")
         return None
     if not api_key:
-        log(f"AI: no API key for {provider} (add it as a Colab secret), skipping")
+        log(f"AI: no API key for {provider} (add it in Settings or as a Colab secret), skipping")
         return None
     payload = {
         "model": model or config["model"],

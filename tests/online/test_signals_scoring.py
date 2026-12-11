@@ -1,6 +1,6 @@
 import numpy as np
 
-from clipper_online import scoring, signals
+from clipper.online import scoring, signals
 
 
 def _chat(duration, burst_at, base_every=10, burst=60):

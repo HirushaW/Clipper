@@ -47,11 +47,12 @@ def test_failure_never_crashes(sample_video, tmp_path, monkeypatch):
 def test_pipeline_with_captions(sample_video, tmp_path, monkeypatch):
     import json
     from clipper.cli import main
-    monkeypatch.setitem(transcribe._MODELS, ("small", "auto"), FakeModel())
+    monkeypatch.setitem(transcribe._MODELS, ("base", "auto"), FakeModel())
     monkeypatch.setattr(FakeModel, "words", 45)               # words across the whole padded window
-    code = main([str(sample_video), "--clips", "1", "--min-len", "8", "--max-len", "12", "--out", str(tmp_path)])
+    code = main([str(sample_video), "--clips", "1", "--min-len", "8", "--max-len", "12", "--no-audio",
+                 "--out", str(tmp_path)])
     assert code == 0
     folder = next(p for p in tmp_path.iterdir() if p.is_dir())
     clip = json.loads((folder / "clips.json").read_text(encoding="utf-8"))["clips"][0]
-    assert clip["captions_burned_in"] and clip["srt"] == "clip_01.srt"
+    assert clip["captions_burned_in"] and clip["srt"].endswith("clip_01.srt")
     assert (folder / "clip_01.srt").exists() and "w20" in clip["transcript"]

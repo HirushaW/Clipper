@@ -5,7 +5,7 @@ import pytest
 from clipper.config import Settings
 from clipper.render import render_clip
 from clipper import captions
-from conftest import probe
+from tests_helpers import probe
 
 
 @pytest.mark.parametrize("aspect,size", [("9:16", (1080, 1920)), ("1:1", (1080, 1080)), ("16:9", (1920, 1080))])
@@ -35,20 +35,3 @@ def test_webcam_music_and_captions(sample_video, music_file, tmp_path):
     info = probe(out)
     assert (info["width"], info["height"]) == (1080, 1920)
     assert info["has_audio"] and abs(info["duration"] - 8.0) <= 0.1
-
-
-def test_pipeline_end_to_end(sample_video, tmp_path):
-    from clipper.cli import main
-    code = main([str(sample_video), "--clips", "2", "--min-len", "8", "--max-len", "12",
-                 "--no-captions", "--weights", "text=0", "--out", str(tmp_path)])
-    assert code == 0
-    folder = next(p for p in tmp_path.iterdir() if p.is_dir())
-    report = json.loads((folder / "clips.json").read_text(encoding="utf-8"))
-    assert len(report["clips"]) == 2
-    assert report["signals_missing"] == ["chat", "heatmap"]
-    for clip in report["clips"]:
-        info = probe(folder / clip["file"])
-        assert 8 <= info["duration"] <= 12.1
-        assert "audio" in clip["contributions"]
-    best = report["clips"][0]
-    assert best["start"] <= 32 <= best["end"]          # the loud burst is inside the best clip

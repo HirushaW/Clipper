@@ -5,8 +5,8 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from clipper_online import public_extras, youtube_api
-from clipper_online.youtube_api import SCOPES, ClipperError
+from clipper.online import public_extras, youtube_api
+from clipper.online.youtube_api import SCOPES, ClipperError
 from fakes import RoutingHttp, error, services
 
 DESKTOP = {"installed": {"client_id": "123.apps.googleusercontent.com", "client_secret": "s",

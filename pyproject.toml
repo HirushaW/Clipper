@@ -4,28 +4,38 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "clipper"
-version = "1.0.0"
-description = "Free tool that turns a long video or stream into short captioned clips"
+version = "2.0.0"
+description = "Free tool that finds the best moments of a long video or stream and cuts them into captioned clips"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
+# Light core: enough for the Colab notebook and for finding moments.
 dependencies = [
-    "yt-dlp[default]>=2026.11.23",
-    "faster-whisper>=1.2.1",
+    "yt-dlp[default]>=2026.12.6",
     "numpy>=1.26",
-    "opencv-python-headless>=4.9",
-    "gradio>=5.0",
-    "opentelemetry-api!=1.46.0",
+    "requests>=2.31",
+    "google-api-python-client>=2.200",
+    "google-auth-oauthlib>=1.5",
+    "google-auth>=2.30",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+# Everything the laptop worker needs to cut clips.
+laptop = [
+    "faster-whisper>=1.2.1",
+    "opencv-python-headless>=4.9",
+    "psutil>=7.0",
+]
+test = ["pytest>=8", "nbformat", "ipython", "psycopg[binary]>=3.2"]
 
 [project.scripts]
 clipper = "clipper.cli:main"
 
 [tool.setuptools]
-packages = ["clipper"]
+packages = ["clipper", "clipper.online", "clipper.worker"]
+
+[tool.setuptools.package-data]
+"clipper.worker" = ["defaults.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

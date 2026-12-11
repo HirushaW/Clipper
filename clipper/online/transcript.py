@@ -104,3 +104,42 @@ def parse_captions(text: str) -> list[dict]:
 def text_between(cues: list[dict], start: float, end: float) -> str:
     """All caption text whose cue overlaps [start, end)."""
     return " ".join(c["text"] for c in cues if c["end"] > start and c["start"] < end).strip()
+
+
+_WORD_TAG_RE = re.compile(r"<(\d+:\d{2}:\d{2}\.\d{3}|\d{2}:\d{2}\.\d{3})>")
+
+
+def parse_vtt_words(text: str) -> list[dict]:
+    """Word timings from YouTube's automatic WebVTT, which tags each word with its start time:
+    'so<00:00:01.240><c> today</c><00:00:01.600><c> we</c>'. Returns [{'start','end','word'}].
+    Files without these tags (most SRT/VTT files) give an empty list."""
+    if not text or "<c>" not in text:
+        return []
+    words: list[dict] = []
+    for cue in _parse_arrow_blocks(text):
+        for line in cue["lines"]:
+            if not _WORD_TAG_RE.search(line):
+                continue  # the repeated previous line has no tags
+            pieces = _WORD_TAG_RE.split(line)
+            # pieces = [first words, ts1, words1, ts2, words2, ...]
+            timed = [(cue["start"], pieces[0])]
+            for index in range(1, len(pieces) - 1, 2):
+                try:
+                    timed.append((parse_timestamp(pieces[index]), pieces[index + 1]))
+                except ValueError:
+                    continue
+            for position, (start, chunk) in enumerate(timed):
+                token = _clean(chunk)
+                if not token:
+                    continue
+                end = timed[position + 1][0] if position + 1 < len(timed) else cue["end"]
+                words.append({"start": round(start, 3), "end": round(max(end, start + 0.05), 3), "word": token})
+    words.sort(key=lambda w: w["start"])
+    out: list[dict] = []
+    for word in words:
+        if out and abs(out[-1]["start"] - word["start"]) < 1e-3 and out[-1]["word"] == word["word"]:
+            continue
+        if out and out[-1]["end"] > word["start"]:
+            out[-1]["end"] = max(out[-1]["start"] + 0.02, word["start"])
+        out.append(word)
+    return out

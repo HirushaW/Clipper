@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import tempfile
 from pathlib import Path
 
@@ -43,7 +44,13 @@ def transcribe_window(video: str | Path, start: float, end: float, workdir: str 
                       device: str = "auto") -> dict:
     """Return {'segments': [...], 'words': [...], 'language'} with times on the full-video clock."""
     workdir = Path(workdir)
-    cache = workdir / f"transcript_{int(round(start * 10))}_{int(round(end * 10))}_{model_size}_{language or 'auto'}.json"
+    media = Path(video)
+    try:
+        stat = media.stat()
+        tag = hashlib.sha1(f"{media.name}|{stat.st_size}|{int(stat.st_mtime)}".encode()).hexdigest()[:8]
+    except OSError:
+        tag = "nofile"
+    cache = workdir / f"transcript_{tag}_{int(round(start * 10))}_{int(round(end * 10))}_{model_size}_{language or 'auto'}.json"
     if cache.exists():
         return read_json(cache)
 

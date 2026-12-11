@@ -12,8 +12,12 @@ ASPECTS = {
 CROPS = ("center", "face", "fit")
 CAPTION_POSITIONS = ("lower", "middle", "upper")
 WHISPER_MODELS = ("tiny", "base", "small", "medium", "large-v3", "turbo")
-LLM_PROVIDERS = ("none", "ollama", "groq", "gemini")
-DEFAULT_WEIGHTS = {"chat": 0.40, "heatmap": 0.30, "audio": 0.20, "text": 0.10}
+LLM_PROVIDERS = ("none", "groq", "gemini")
+# heatmap = public "most replayed"; retention = your own channel's Analytics curve (replaces heatmap)
+DEFAULT_WEIGHTS = {
+    "chat": 0.35, "heatmap": 0.25, "retention": 0.25, "audio": 0.20,
+    "transcript": 0.15, "viewers": 0.05, "markers": 0.50,
+}
 
 # ASS colours are &HBBGGRR&
 COLORS = {
@@ -42,7 +46,7 @@ def parse_weights(text: str | dict | None) -> dict:
             if not part:
                 continue
             if "=" not in part:
-                raise ValueError(f"Bad weight '{part}'. Use the form chat=0.4,heatmap=0.3,audio=0.2,text=0.1")
+                raise ValueError(f"Bad weight '{part}'. Use the form chat=0.35,heatmap=0.25,audio=0.2")
             key, value = part.split("=", 1)
             items.append((key.strip(), value.strip()))
     for key, value in items:
@@ -102,9 +106,10 @@ def webcam_to_pixels(region, src_w: int, src_h: int) -> tuple[int, int, int, int
 @dataclass
 class Settings:
     source: str = ""
-    clips: int = 5
+    clips: int = 8
     min_len: float = 20.0
     max_len: float = 60.0
+    min_gap: float = 120.0
     aspect: str = "9:16"
     crop: str = "center"
     captions: bool = True
@@ -116,10 +121,12 @@ class Settings:
     webcam_height: float = 0.35
     music: str | None = None
     music_volume: float = 0.12
-    whisper_model: str = "small"
+    use_audio: bool = True
+    whisper_model: str = "base"
     language: str | None = None
     device: str = "auto"
     llm: str = "none"
+    llm_key: str | None = None
     llm_model: str | None = None
     weights: dict = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
     chat_delay: float = 8.0
@@ -144,6 +151,7 @@ class Settings:
             self.webcam_height = float(self.webcam_height)
             self.music_volume = float(self.music_volume)
             self.chat_delay = float(self.chat_delay)
+            self.min_gap = float(self.min_gap)
             self.max_height = int(self.max_height)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"A numeric setting has a non-numeric value: {exc}") from None
@@ -152,6 +160,8 @@ class Settings:
             raise ValueError("Number of clips must be between 1 and 30")
         if not (5 <= self.min_len <= self.max_len <= 180):
             raise ValueError("Clip length needs 5 <= min_len <= max_len <= 180 seconds")
+        if not 0 <= self.min_gap <= 3600:
+            raise ValueError("Gap between clips must be between 0 and 3600 seconds")
         if self.aspect not in ASPECTS:
             raise ValueError(f"Aspect must be one of {', '.join(ASPECTS)}")
         if self.crop not in CROPS:
@@ -184,6 +194,13 @@ class Settings:
             self.language = None
         self.music = self.music or None
         self.llm_model = self.llm_model or None
+        self.llm_key = self.llm_key or None
+        self.captions = bool(self.captions)
+        self.use_audio = bool(self.use_audio)
 
-    def to_dict(self) -> dict:
-        return asdict(self)
+    def to_dict(self, secrets: bool = False) -> dict:
+        data = asdict(self)
+        if not secrets:
+            for key in ("llm_key", "cookies", "cookies_from_browser"):
+                data.pop(key, None)
+        return data

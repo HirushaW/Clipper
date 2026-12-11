@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from clipper_online import llm, pipeline, report
-from clipper_online.youtube_api import ClipperError, explain_http_error, parse_video_id
+from clipper.online import llm, pipeline, report
+from clipper.online.youtube_api import ClipperError, explain_http_error, parse_video_id
 from fakes import RoutingHttp, error, services
 
 VID = "abcDEF12345"
@@ -144,7 +144,7 @@ def test_ai_titles_rerank(tmp_path, monkeypatch):
     def fake_post(url, payload, key):
         seen["url"], seen["model"], seen["key"] = url, payload["model"], key
         prompt = payload["messages"][1]["content"]
-        assert "Streamer said:" in prompt and "Chat:" in prompt
+        assert "Said:" in prompt and "Chat:" in prompt
         return {"choices": [{"message": {"content": 'Sure: [{"id": 2, "score": 10, "title": "Best bit", "reason": "funny"}]'}}]}
 
     monkeypatch.setattr(llm, "_post", fake_post)

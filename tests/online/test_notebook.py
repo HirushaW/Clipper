@@ -10,12 +10,12 @@ from pathlib import Path
 import nbformat
 import pytest
 
-from clipper_online import youtube_api
+from clipper.online import youtube_api
 from fakes import RoutingHttp, services
 from test_pipeline import VID, _routes
 from test_signin_extras import DESKTOP
 
-NB = Path(__file__).resolve().parent.parent / "notebooks" / "Clipper_Online_Colab.ipynb"
+NB = Path(__file__).resolve().parent.parent.parent / "notebooks" / "Clipper_Online_Colab.ipynb"
 
 
 def _cells():
@@ -34,7 +34,7 @@ def test_notebook_is_valid_and_has_no_gradio():
     assert "gradio" not in text.lower() and "share=True" not in text
     for source in _cells():
         ast.parse(_python(source))
-    assert 'git+https://github.com/HirushaW/Clipper@{REF}#subdirectory=online' in _cells()[0]
+    assert 'git+https://github.com/HirushaW/Clipper@{REF}' in _cells()[0]
 
 
 def test_notebook_runs_end_to_end(tmp_path, monkeypatch):

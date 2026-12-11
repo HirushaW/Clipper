@@ -1,46 +1,82 @@
-"""Orchestrates all steps, with caching in the job folder and the clips.json report."""
+"""Make clips from any YouTube link or video file.
+
+1. probe      read title, length, heatmap, chat replay and captions (no video download)
+2. signals    chat, most replayed / your retention, what was said, !clip, loudness (audio only)
+3. moments    score every second, pick the best windows, optional AI titles
+4. cut        download only those minutes, render 9:16 with captions
+5. save       hand each finished clip to the saver (Google Drive or a folder)
+"""
 
 from __future__ import annotations
 
+import hashlib
 import re
+import shutil
 from pathlib import Path
 from typing import Callable
 
 import numpy as np
 
-from . import llm, scoring
+from . import audio as audiomod
 from .captions import write_captions
 from .config import Settings
-from .ingest import ingest
+from .media import download_audio, download_section
+from .online import chat as chatmod
+from .online import llm as llmmod
+from .online import scoring, signals
+from .online.timeutil import fmt_hms
+from .online.transcript import text_between
+from .probe import ProbeError, probe
 from .render import render_clip, seam_position
-from .signals import compute_signals
 from .transcribe import safe_transcribe
-from .utils import ffprobe, fmt_time, log, write_json
+from .utils import ffprobe, log, safe_name, write_json
 
-PAD = 5.0
+PAD = 3.0          # seconds downloaded before and after each clip
+MAP_BINS = 300     # points per line in the Moment Map
+SIGNAL_LABELS = {
+    "chat": "chat burst",
+    "retention": "viewers rewatched",
+    "heatmap": "most replayed",
+    "transcript": "what was said",
+    "viewers": "live viewers jumped",
+    "markers": "!clip in chat",
+    "audio": "loud moment",
+    "even": "spread evenly",
+}
+
 Progress = Callable[[float, str], None]
 
 
-def _load_or_compute_signals(job: dict, settings: Settings) -> dict:
-    workdir = Path(job["workdir"])
-    cache = workdir / f"signals_delay{int(round(settings.chat_delay * 10))}.npz"
-    names = ("chat", "heatmap", "audio")
-    if cache.exists():
-        try:
-            data = np.load(cache)
-            log.info("Signals: using cached signals")
-            return {name: (data[name] if name in data.files else None) for name in names}
-        except Exception:
-            log.info("Signals: cache unreadable, recomputing")
-    signals = compute_signals(job["video"], job["info"], job["chat"], settings.chat_delay)
-    np.savez_compressed(cache, **{k: v for k, v in signals.items() if v is not None})
-    return signals
+class Cancelled(RuntimeError):
+    pass
 
 
-def _heuristic_title(text: str, fallback: str) -> str:
+def job_folder(source: str, out: str | Path) -> Path:
+    digest = hashlib.sha1(source.strip().encode("utf-8")).hexdigest()[:10]
+    return Path(out).expanduser().resolve() / f"job_{digest}"
+
+
+def cue_words(cues: list[dict], start: float, end: float) -> list[dict]:
+    """Word timings spread evenly over each caption line (used when Whisper isn't available)."""
+    words = []
+    for cue in cues:
+        if cue["end"] <= start or cue["start"] >= end:
+            continue
+        tokens = (cue.get("text") or "").split()
+        if not tokens:
+            continue
+        span = max(0.2, cue["end"] - cue["start"]) / len(tokens)
+        for index, token in enumerate(tokens):
+            word_start = cue["start"] + index * span
+            words.append({"start": round(word_start, 3), "end": round(word_start + span, 3), "word": token})
+    return words
+
+
+def fallback_title(text: str, default: str) -> str:
     text = " ".join((text or "").split())
+    text = re.sub(r"\[[^\]]*\]", "", text).strip()
     if not text:
-        return fallback
+        return default
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if len(s.strip()) >= 12]
     title = sentences[0] if sentences else text
     if len(title) > 60:
@@ -48,197 +84,328 @@ def _heuristic_title(text: str, fallback: str) -> str:
     return title
 
 
-def _clean_old_clips(workdir: Path) -> None:
-    for pattern in ("clip_*.mp4", "clip_*.ass", "clip_*.srt"):
-        for path in workdir.glob(pattern):
+def moment_map(series: dict, score: np.ndarray, duration: float, bins: int = MAP_BINS) -> dict:
+    """Downsample every signal to `bins` points (max per bin), rounded, for the website."""
+    def squeeze(values) -> list[float]:
+        values = np.asarray(values, dtype=np.float64)
+        if len(values) == 0:
+            return []
+        edges = np.linspace(0, len(values), min(bins, len(values)) + 1).astype(int)
+        return [round(float(values[a:b].max()) if b > a else 0.0, 3) for a, b in zip(edges[:-1], edges[1:])]
+
+    lines = {name: squeeze(values) for name, values in series.items() if values is not None}
+    return {"duration": round(float(duration), 1), "bins": len(squeeze(score)), "score": squeeze(score),
+            "signals": lines}
+
+
+def video_summary(info: dict) -> dict:
+    return {key: info.get(key) for key in ("kind", "id", "url", "title", "channel", "duration", "thumbnail")}
+
+
+def even_windows(duration: float, n: int, length: float) -> list[dict]:
+    length = min(length, duration)
+    windows = []
+    for k in range(1, n + 1):
+        middle = duration * k / (n + 1)
+        start = max(0.0, min(duration - length, middle - 0.6 * length))
+        windows.append({"start": float(int(start)), "end": float(int(start + length)), "peak": middle, "score": 0.0})
+    return windows
+
+
+def make_clips(settings: Settings, progress: Progress | None = None,
+               should_cancel: Callable[[], bool] | None = None,
+               saver: Callable[[dict], dict | None] | None = None,
+               own_channel: Callable[[dict], dict] | None = None,
+               keep_files: bool = False,
+               on_event: Callable[[str, dict], None] | None = None) -> dict:
+    """Run everything. Returns the report dict (also written to clips.json in the job folder).
+
+    saver(clip) is called for each finished clip and may return extra fields (e.g. Drive links).
+    own_channel(probe_info) may return {'retention': rows, 'viewers': rows, 'cues': [...]} for
+    videos on the signed-in channel.
+    """
+
+    def event(name: str, data: dict) -> None:
+        if on_event:
             try:
-                path.unlink()
-            except OSError:
+                on_event(name, data)
+            except Exception as exc:
+                log.warning("Couldn't report %s: %s", name, exc)
+
+    def step(fraction: float, message: str) -> None:
+        log.info(message)
+        if should_cancel and should_cancel():
+            raise Cancelled("Stopped by you")
+        if progress:
+            try:
+                progress(max(0.0, min(1.0, fraction)), message)
+            except Exception:
                 pass
 
+    notes: list[str] = []
+    workdir = job_folder(settings.source, settings.out)
+    workdir.mkdir(parents=True, exist_ok=True)
 
-def run_pipeline(settings: Settings, progress: Progress | None = None) -> dict:
-    """Run everything. Returns {'workdir', 'report', 'clips': [...]}."""
+    # 1. probe
+    step(0.02, "Reading the video")
+    info = probe(settings.source, settings, workdir)
+    duration = float(info["duration"])
+    event("video", video_summary(info))
+    cues = list(info["cues"])
+    messages = list(info["messages"])
+    min_len, max_len = settings.min_len, settings.max_len
+    if duration < min_len:
+        min_len = max_len = duration
+        notes.append("The video is shorter than the shortest clip, so the whole video is one clip.")
 
+    extra = {}
+    if own_channel:
+        try:
+            extra = own_channel(info) or {}
+        except Exception as exc:
+            notes.append(f"Your channel's numbers couldn't be read: {exc}")
+    if extra.get("cues") and not cues:
+        cues = extra["cues"]
+
+    # 2. signals
+    step(0.10, "Finding moments: reading chat, replays and captions")
+    markers = chatmod.clip_markers(messages)
+    series = {
+        "chat": signals.chat_series(messages, duration, settings.chat_delay),
+        "heatmap": signals.heatmap_series(info.get("heatmap"), duration),
+        "retention": signals.retention_series(extra.get("retention"), duration),
+        "transcript": signals.transcript_series(cues, duration),
+        "viewers": signals.viewers_series(extra.get("viewers"), duration),
+        "markers": signals.marker_series(markers, duration, settings.chat_delay),
+        "audio": None,
+    }
+    audio_file = None
+    if settings.use_audio:
+        if info["kind"] == "youtube":
+            step(0.14, "Finding moments: downloading the sound only")
+            audio_file = download_audio(info["url"], settings, workdir)
+            if not audio_file:
+                notes.append("The sound couldn't be downloaded, so loudness wasn't used.")
+        else:
+            audio_file = info["media"]
+        if audio_file:
+            step(0.22, "Finding moments: measuring loudness")
+            series["audio"] = audiomod.audio_series(audio_file, duration)
+
+    if info["kind"] == "youtube":
+        if info.get("heatmap") is None and series["retention"] is None:
+            notes.append("YouTube shows no 'most replayed' graph for this video (it needs enough views).")
+        if not messages:
+            notes.append("No chat replay on this video.")
+        if not cues:
+            notes.append("No captions on this video.")
+
+    # 3. moments
+    step(0.30, "Finding moments: scoring every second")
+    length = (min_len + max_len) / 2.0
+    try:
+        score, used = scoring.combine(series, settings.weights)
+        windows = scoring.top_windows(score, settings.clips + 5, length, settings.min_gap)
+    except ValueError:
+        score, used, windows = np.zeros(int(np.ceil(duration)) or 1), {}, []
+    if not windows:
+        notes.append("No signal stood out, so the clips are spread evenly through the video.")
+        windows = even_windows(duration, settings.clips, length)
+        used = used or {"even": 1.0}
+
+    # speech for candidates when there are no captions (Whisper on the audio only)
+    candidate_cues: dict[int, list[dict]] = {}
+    need_text = not cues and audio_file and (settings.llm != "none" or settings.captions)
+    candidates = []
+    for index, window in enumerate(windows, start=1):
+        text = text_between(cues, window["start"], window["end"])
+        if need_text:
+            step(0.32 + 0.18 * index / len(windows), f"Finding moments: listening to moment {index} of {len(windows)}")
+            heard = safe_transcribe(audio_file, max(0.0, window["start"] - PAD), min(duration, window["end"] + PAD),
+                                    workdir, settings.whisper_model, settings.language, settings.device)
+            candidate_cues[index] = heard["segments"]
+            text = text_between(heard["segments"], window["start"], window["end"])
+        parts = scoring.contributions(series, used, window["start"], window["end"]) if used.keys() - {"even"} else {}
+        reasons = [SIGNAL_LABELS.get(n, n) for n, v in sorted(parts.items(), key=lambda kv: -kv[1]) if v > 0.02][:3]
+        candidates.append({
+            "id": index, "start": window["start"], "end": window["end"], "peak": window["peak"],
+            "start_hms": fmt_hms(window["start"]), "end_hms": fmt_hms(window["end"]),
+            "signal_score": float(window["score"]), "contributions": parts,
+            "reasons": reasons or [SIGNAL_LABELS["even"] if "even" in used else "overall activity"],
+            "text": text, "chat_sample": chatmod.sample_messages(messages, window["start"], window["end"], settings.chat_delay),
+        })
+
+    ai = None
+    if settings.llm != "none":
+        step(0.52, f"Writing titles with {settings.llm}")
+        ai = llmmod.rerank(candidates, settings.llm, settings.llm_key or "", settings.llm_model,
+                           log=lambda message: log.info("%s", message))
+        if ai is None:
+            notes.append("AI titles weren't available this time, so titles are the first words said.")
+    best = max(c["signal_score"] for c in candidates) or 1.0
+    for cand in candidates:
+        relative = cand["signal_score"] / best
+        verdict = (ai or {}).get(cand["id"])
+        cand["score"] = round(0.5 * relative + 0.5 * verdict["score"] / 10.0, 3) if verdict else round(relative, 3)
+        cand["title"] = (verdict or {}).get("title") or None
+        cand["ai_reason"] = (verdict or {}).get("reason") or ""
+    chosen = sorted(candidates, key=lambda c: -c["score"])[: settings.clips]
+    if len(chosen) < settings.clips:
+        notes.append(f"Only {len(chosen)} moments stood out (you asked for {settings.clips}).")
+    chosen.sort(key=lambda c: c["start"])
+    event("moment_map", {"moment_map": moment_map({k: v for k, v in series.items() if v is not None}, score, duration),
+                         "notes": notes,
+                         "planned": [{"start": c["start"], "end": c["end"]} for c in chosen]})
+
+    # 4 + 5. cut, render, save
+    clips = []
+    for number, cand in enumerate(chosen, start=1):
+        base = 0.55 + 0.43 * (number - 1) / len(chosen)
+        boundary_cues = cues or candidate_cues.get(cand["id"], [])
+        start, end = scoring.snap_to_cues(cand["start"], cand["end"], boundary_cues, min_len, max_len, duration)
+        label = f"clip {number} of {len(chosen)}"
+        clip = cut_clip(info, settings, workdir, number, start, end, boundary_cues, info.get("words") or [],
+                        lambda f, m, base=base: step(base + f * 0.43 / len(chosen), m), label, keep_files)
+        clip.update({
+            "title": cand["title"] or fallback_title(cand["text"] or clip.pop("heard", ""),
+                                                     f"{info['title'][:40]} (clip {number})"),
+            "reasons": cand["reasons"],
+            "ai_reason": cand["ai_reason"],
+            "score": cand["score"],
+            "contributions": cand["contributions"],
+            "transcript": (cand["text"] or clip.get("transcript", ""))[:2000],
+        })
+        clip.pop("heard", None)
+        if saver:
+            step(base + 0.4 / len(chosen), f"Saving {label}")
+            clip.update(saver(clip) or {})
+        clips.append(clip)
+
+    report = {
+        "source": settings.source,
+        "video": video_summary(info),
+        "signals_used": {name: round(float(weight), 3) for name, weight in used.items()},
+        "counts": {"chat_messages": len(messages), "caption_lines": len(cues), "clip_markers": len(markers),
+                   "heatmap": bool(info.get("heatmap")), "audio": series["audio"] is not None},
+        "notes": notes,
+        "moment_map": moment_map({k: v for k, v in series.items() if v is not None}, score, duration),
+        "settings": settings.to_dict(),
+        "workdir": str(workdir),
+        "clips": clips,
+    }
+    write_json(workdir / "clips.json", report)
+    step(1.0, f"Done: {len(clips)} clips")
+    if audio_file and info["kind"] == "youtube" and not keep_files:
+        Path(audio_file).unlink(missing_ok=True)
+    return report
+
+
+def cut_clip(info: dict, settings: Settings, workdir: Path, number: int, start: float, end: float,
+             cues: list[dict], words: list[dict], step: Callable[[float, str], None], label: str = "the clip",
+             keep_files: bool = False) -> dict:
+    """Download [start, end] (YouTube) or use the file, add captions, render. Returns the clip dict."""
+    out_w, out_h = settings.output_size
+    seam_y = seam_position(settings)
+    name = f"clip_{number:02d}"
+    duration = float(info["duration"])
+    if info["kind"] == "youtube":
+        step(0.0, f"Cutting {label}: downloading {fmt_hms(end - start)} of video")
+        asked = max(0.0, start - PAD)
+        media, offset = download_section(info["url"], asked, min(duration, end + PAD), settings, workdir,
+                                         f"part_{number:02d}")
+        section_start = asked - offset   # video time at second 0 of the downloaded file
+    else:
+        section_start, media = 0.0, Path(info["media"])
+    local_start, local_end = start - section_start, end - section_start
+    probe_info = ffprobe(media)
+    local_end = min(local_end, probe_info["duration"] or local_end)
+
+    ass_name = srt_name = None
+    heard_text = ""
+    if settings.captions:
+        step(0.25, f"Cutting {label}: captions")
+        # 1. YouTube's own word timings  2. Whisper on this minute  3. caption lines spread evenly
+        local = [{"start": w["start"] - section_start, "end": w["end"] - section_start, "word": w["word"]}
+                 for w in words if start - 1 <= w["start"] < end + 1]
+        if not local:
+            heard = safe_transcribe(media, max(0.0, local_start - 1.0), local_end + 1.0, workdir,
+                                    settings.whisper_model, settings.language, settings.device)
+            local = heard["words"]
+        if not local:
+            shifted = [{"start": c["start"] - section_start, "end": c["end"] - section_start, "text": c["text"]}
+                       for c in cues]
+            local = cue_words(shifted, local_start, local_end)
+        if local:
+            events = write_captions(local, local_start, local_end, workdir / f"{name}.ass", workdir / f"{name}.srt",
+                                    out_w, out_h, size=settings.caption_size, color=settings.caption_color,
+                                    highlight=settings.caption_highlight, position=settings.caption_pos, seam_y=seam_y)
+            if events:
+                ass_name, srt_name = f"{name}.ass", f"{name}.srt"
+            heard_text = " ".join(w["word"] for w in local if local_start <= w["start"] < local_end)
+
+    step(0.5, f"Cutting {label}: making the video")
+    try:
+        render_clip(media, local_start, local_end, workdir / f"{name}.mp4", settings,
+                    probe_info["width"], probe_info["height"], probe_info["has_audio"], ass_name)
+    except RuntimeError as exc:
+        if not ass_name:
+            raise
+        log.warning("%s: captions failed (%s), making it without captions", label, exc)
+        ass_name = None
+        render_clip(media, local_start, local_end, workdir / f"{name}.mp4", settings,
+                    probe_info["width"], probe_info["height"], probe_info["has_audio"], None)
+    if info["kind"] == "youtube" and not keep_files:
+        Path(media).unlink(missing_ok=True)
+    return {
+        "number": number,
+        "video_title": info["title"],
+        "file": f"{name}.mp4",
+        "path": str(workdir / f"{name}.mp4"),
+        "srt": str(workdir / srt_name) if srt_name else None,
+        "captions_burned_in": bool(ass_name),
+        "start": round(start, 2),
+        "end": round(end, 2),
+        "duration": round(end - start, 2),
+        "transcript": heard_text,
+        "heard": heard_text,
+        "link": f"https://youtu.be/{info['id']}?t={int(start)}" if info["kind"] == "youtube" else None,
+    }
+
+
+def recut(settings: Settings, start: float, end: float, number: int = 1,
+          saver: Callable[[dict], dict | None] | None = None, progress: Progress | None = None,
+          title: str | None = None, reasons: list | None = None) -> dict:
+    """Make one clip again with new start/end (the 'nudge' buttons on the website)."""
     def step(fraction: float, message: str) -> None:
         log.info(message)
         if progress:
             try:
-                progress(fraction, message)
+                progress(max(0.0, min(1.0, fraction)), message)
             except Exception:
                 pass
 
-    # 1. ingest
-    step(0.02, "Step 1/7: getting the video")
-    job = ingest(settings.source, settings)
-    workdir, video, info = Path(job["workdir"]), job["video"], job["info"]
-    duration = float(info["duration"])
-    probe = ffprobe(video)
-    src_w, src_h = probe["width"], probe["height"]
-    if not probe["has_video"] or src_w <= 0 or src_h <= 0:
-        raise RuntimeError("The source has no usable video stream")
+    workdir = job_folder(settings.source + f"#recut{start}-{end}", settings.out)
+    workdir.mkdir(parents=True, exist_ok=True)
+    step(0.05, "Reading the video")
+    info = probe(settings.source, settings, workdir)
+    start, end = max(0.0, float(start)), min(float(info["duration"]), float(end))
+    if end - start < 1.0:
+        raise ProbeError("The new start and end are too close together.")
+    clip = cut_clip(info, settings, workdir, number, start, end, info["cues"], info.get("words") or [],
+                    lambda f, m: step(0.1 + 0.8 * f, m), "the clip")
+    heard = clip.pop("heard", "")
+    clip.update({"title": title or fallback_title(heard, f"{info['title'][:40]} (clip {number})"),
+                 "reasons": reasons or ["re-cut by you"], "score": None, "workdir": str(workdir)})
+    if saver:
+        step(0.95, "Saving the clip")
+        clip.update(saver(clip) or {})
+    step(1.0, "Done")
+    return clip
 
-    min_len, max_len = settings.min_len, settings.max_len
-    if duration < min_len:
-        log.info("The video (%.1f s) is shorter than the minimum clip length, using the whole video", duration)
-        min_len = max_len = duration
 
-    # 2. signals
-    step(0.15, "Step 2/7: reading chat, heatmap and audio signals")
-    signals = _load_or_compute_signals(job, settings)
+def clean_job(workdir: str | Path) -> None:
+    """Delete a job folder (after its clips are safely in Drive)."""
+    shutil.rmtree(workdir, ignore_errors=True)
 
-    # 3. heuristic score and candidate windows
-    step(0.30, "Step 3/7: scoring every second and picking candidate moments")
-    usable = [name for name in ("chat", "heatmap", "audio")
-              if signals.get(name) is not None and settings.weights.get(name, 0) > 0]
-    if not usable:
-        # e.g. a silent local file with no chat or heatmap: spread the clips evenly
-        log.warning("Scoring: no usable chat, heatmap or audio signal, so clips are spread evenly")
-        size = max(1, int(np.ceil(duration)))
-        even_spread = np.zeros(size)
-        for k in range(1, settings.clips + 1):
-            even_spread[min(size - 1, int(size * k / (settings.clips + 1)))] = 1.0
-        score, used = scoring.combine({"even": even_spread}, {"even": 1.0})
-    else:
-        score, used = scoring.combine(signals, settings.weights)
-    log.info("Scoring: signals used %s", ", ".join(f"{k}={v:.2f}" for k, v in used.items()))
-    windows = scoring.top_windows(score, settings.clips * 3, min_len, max_len)
-    if not windows:
-        raise RuntimeError("No candidate moments were found")
 
-    # 4 + 5. transcribe candidates, text score
-    need_text = settings.captions or settings.llm != "none" or settings.weights.get("text", 0) > 0
-    candidates = []
-    for index, window in enumerate(windows):
-        transcript = {"segments": [], "words": [], "language": None}
-        if need_text:
-            step(0.32 + 0.38 * index / len(windows),
-                 f"Step 4/7: transcribing candidate {index + 1} of {len(windows)}")
-            transcript = safe_transcribe(
-                video, max(0.0, window["start"] - PAD), min(duration, window["end"] + PAD),
-                workdir, settings.whisper_model, settings.language, settings.device,
-            )
-        words = transcript["words"]
-        text_value = scoring.text_score(words, window["start"], window["end"]) if words else None
-        parts = scoring.contributions(signals, used, window["start"], window["end"])
-        heuristic = scoring.final_heuristic(window["heuristic"], used, settings.weights, text_value)
-        if text_value is not None and settings.weights.get("text", 0) > 0:
-            base = sum(settings.weights.get(name, 1.0) for name in used)
-            total = base + settings.weights["text"]
-            parts = {name: value * base / total for name, value in parts.items()}
-            parts["text"] = settings.weights["text"] * text_value / total
-        candidates.append({
-            "id": index + 1,
-            "start": window["start"],
-            "end": window["end"],
-            "peak": window["peak"],
-            "heuristic": heuristic,
-            "contributions": parts,
-            "transcript": transcript,
-            "text": " ".join(
-                w["word"] for w in words if window["start"] <= w["start"] < window["end"]
-            ),
-        })
-
-    # 5b. optional LLM re-rank
-    top = max(c["heuristic"] for c in candidates) or 1.0
-    for cand in candidates:
-        cand["score"] = cand["heuristic"]
-        cand["llm_score"] = None
-        cand["title"] = None
-        cand["reason"] = None
-    if settings.llm != "none":
-        step(0.72, "Step 5/7: asking the LLM to re-rank (optional)")
-        ranked = llm.rerank(candidates, settings.llm, settings.llm_model)
-        if ranked:
-            for cand in candidates:
-                extra = ranked.get(cand["id"])
-                if not extra:
-                    cand["score"] = 0.6 * (cand["heuristic"] / top)
-                    continue
-                cand["llm_score"] = extra["score"]
-                cand["title"] = extra["title"] or None
-                cand["reason"] = extra["reason"] or None
-                cand["score"] = 0.6 * (cand["heuristic"] / top) + 0.4 * extra["score"] / 10.0
-
-    # 6. select and snap
-    step(0.75, "Step 6/7: choosing the final clips")
-    chosen = sorted(candidates, key=lambda c: c["score"], reverse=True)[: settings.clips]
-    if len(chosen) < settings.clips:
-        log.info("Only %d non-overlapping clips fit in this video (asked for %d)", len(chosen), settings.clips)
-
-    # 7. render
-    _clean_old_clips(workdir)
-    out_w, out_h = settings.output_size
-    seam_y = seam_position(settings)
-    base_title = str(info.get("title") or "Clip")
-    clips = []
-    for number, cand in enumerate(chosen, 1):
-        step(0.76 + 0.22 * (number - 1) / len(chosen), f"Step 7/7: rendering clip {number} of {len(chosen)}")
-        start, end = scoring.snap_boundaries(
-            cand["start"], cand["end"], cand["transcript"]["segments"], min_len, max_len, duration,
-        )
-        name = f"clip_{number:02d}"
-        ass_name, srt_name = None, None
-        words = cand["transcript"]["words"]
-        if settings.captions and words:
-            events = write_captions(
-                words, start, end, workdir / f"{name}.ass", workdir / f"{name}.srt", out_w, out_h,
-                size=settings.caption_size, color=settings.caption_color,
-                highlight=settings.caption_highlight, position=settings.caption_pos, seam_y=seam_y,
-            )
-            if events:
-                ass_name, srt_name = f"{name}.ass", f"{name}.srt"
-        elif settings.captions:
-            log.info("Clip %d: no speech found, rendering without captions", number)
-
-        try:
-            render_clip(video, start, end, workdir / f"{name}.mp4", settings, src_w, src_h,
-                        probe["has_audio"], ass_name)
-        except RuntimeError as exc:
-            if not ass_name:
-                raise
-            log.warning("Clip %d: caption burn-in failed (%s). Rendering without captions.", number, exc)
-            ass_name = None
-            render_clip(video, start, end, workdir / f"{name}.mp4", settings, src_w, src_h,
-                        probe["has_audio"], None)
-
-        text = " ".join(w["word"] for w in words if start <= w["start"] < end)
-        title = cand["title"] or _heuristic_title(text, f"{base_title} (clip {number})")
-        reason = cand["reason"]
-        if not reason:
-            strongest = max(cand["contributions"].items(), key=lambda kv: kv[1])[0] if cand["contributions"] else "none (clips spread evenly)"
-            reason = f"Strongest signal: {strongest}. Peak near {fmt_time(cand['peak'])[:8]}."
-        clips.append({
-            "file": f"{name}.mp4",
-            "path": str(workdir / f"{name}.mp4"),
-            "srt": srt_name,
-            "captions_burned_in": bool(ass_name),
-            "title": title,
-            "reason": reason,
-            "start": start,
-            "end": end,
-            "start_text": fmt_time(start),
-            "end_text": fmt_time(end),
-            "duration": round(end - start, 3),
-            "score": round(float(cand["score"]), 4),
-            "heuristic_score": round(float(cand["heuristic"]), 4),
-            "llm_score": cand["llm_score"],
-            "contributions": {k: round(float(v), 4) for k, v in cand["contributions"].items()},
-            "transcript": text,
-        })
-
-    report = {
-        "source": settings.source,
-        "video_id": info.get("id"),
-        "video_title": info.get("title"),
-        "video_duration": duration,
-        "signals_used": {k: round(v, 4) for k, v in used.items()},
-        "signals_missing": [name for name in ("chat", "heatmap", "audio") if signals.get(name) is None],
-        "settings": {k: v for k, v in settings.to_dict().items() if k not in ("cookies", "cookies_from_browser")},
-        "clips": clips,
-    }
-    report_path = workdir / "clips.json"
-    write_json(report_path, report)
-    step(1.0, f"Done. {len(clips)} clips saved in {workdir}")
-    return {"workdir": str(workdir), "report": str(report_path), "clips": clips}
+__all__ = ["make_clips", "recut", "cut_clip", "Cancelled", "ProbeError", "clean_job", "job_folder", "safe_name"]
