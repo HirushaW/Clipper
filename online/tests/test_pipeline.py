@@ -188,3 +188,10 @@ def test_error_explanations():
     assert "quota" in explain_http_error(make(403, "quotaExceeded")).lower()
     assert "Enable both" in explain_http_error(make(403, "accessNotConfigured", "YouTube Data API has not been used in project 1"))
     assert "sign-in expired" in explain_http_error(make(401, "authError"))
+
+
+def test_ai_prompt_stays_small():
+    cands = [{"id": i, "start_hms": "0:00", "end_hms": "0:40", "text": "word " * 1000,
+              "chat_sample": ["lol " * 30] * 12} for i in range(1, 36)]
+    prompt = llm.build_prompt(cands[: llm.MAX_CANDIDATES])
+    assert len(prompt) < 16000  # roughly 4,000 tokens, under Groq's free 8K tokens/minute

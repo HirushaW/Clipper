@@ -16,7 +16,8 @@ PROVIDERS = {
     "gemini": {"base": "https://generativelanguage.googleapis.com/v1beta/openai", "model": "gemini-flash-latest"},
 }
 TIMEOUT = 90
-MAX_CHARS = 1200
+MAX_CHARS = 600         # per candidate: keeps one request under Groq's free 8K tokens/minute
+MAX_CANDIDATES = 15
 
 SYSTEM_PROMPT = (
     "You help a streamer pick the best moments of their own live stream for YouTube Shorts. "
@@ -36,7 +37,7 @@ def build_prompt(candidates: list[dict]) -> str:
             said = said[:MAX_CHARS] + " ..."
         chat = " | ".join(cand.get("chat_sample") or []) or "(no chat)"
         blocks.append(f"### id={cand['id']} ({cand['start_hms']} to {cand['end_hms']})\n"
-                      f"Streamer said: {said}\nChat: {chat[:600]}")
+                      f"Streamer said: {said}\nChat: {chat[:300]}")
     return "\n\n".join(blocks) + "\n\nReturn the JSON array now, one object per id."
 
 
@@ -66,6 +67,7 @@ def rerank(candidates: list[dict], provider: str, api_key: str, model: str | Non
     """Return {id: {'score': 0-10, 'title': str, 'reason': str}} or None if anything fails."""
     if not candidates or provider in (None, "", "none"):
         return None
+    candidates = candidates[:MAX_CANDIDATES]  # best-first: the rest keep their signal ranking
     config = PROVIDERS.get(provider)
     if not config:
         log(f"AI: unknown provider '{provider}', skipping titles")
