@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "clipper-online"
+version = "1.0.0"
+description = "Find the best moments of your own YouTube streams without downloading the video"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26",
+    "google-api-python-client>=2.100",
+    "google-auth-oauthlib>=1.0",
+    "google-auth>=2.20",
+]
+
+[project.optional-dependencies]
+extras = ["yt-dlp[default]>=2026.12.6"]
+test = ["pytest>=8"]
+
+[tool.setuptools]
+packages = ["clipper_online"]
