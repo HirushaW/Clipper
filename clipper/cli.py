@@ -9,7 +9,7 @@ import sys
 from . import __version__
 from .config import (ASPECTS, CAPTION_POSITIONS, COLORS, CROPS, LLM_PROVIDERS, WHISPER_MODELS,
                      Settings)
-from .utils import log, setup_logging
+from .utils import add_tool_folders_to_path, log, setup_logging
 
 
 COMMANDS = ("make", "drive-login", "drive-status", "worker", "doctor")
@@ -139,6 +139,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     setup_logging(getattr(args, "verbose", False))
+    add_tool_folders_to_path()
 
     if args.command == "doctor":
         return doctor()

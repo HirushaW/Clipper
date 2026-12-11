@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -21,6 +22,35 @@ def setup_logging(verbose: bool = False) -> None:
     log.addHandler(handler)
     log.setLevel(logging.DEBUG if verbose else logging.INFO)
     log.propagate = False
+
+
+def find_tool_folders(local_appdata: str | None = None) -> list[Path]:
+    """Folders where winget puts ffmpeg and deno when its 'Links' shortcuts are missing (Windows)."""
+    base = local_appdata or os.environ.get("LOCALAPPDATA")
+    if not base:
+        return []
+    found: list[Path] = []
+    links = Path(base) / "Microsoft" / "WinGet" / "Links"
+    if links.is_dir():
+        found.append(links)
+    packages = Path(base) / "Microsoft" / "WinGet" / "Packages"
+    if packages.is_dir():
+        for exe in ("ffmpeg.exe", "deno.exe"):
+            for hit in sorted(packages.glob(f"*/**/{exe}"), reverse=True):  # newest version first
+                if hit.parent not in found:
+                    found.append(hit.parent)
+                break
+    return found
+
+
+def add_tool_folders_to_path(local_appdata: str | None = None) -> list[Path]:
+    """Put winget's ffmpeg/deno folders on PATH for this process, so a fresh window finds them."""
+    current = os.environ.get("PATH", "")
+    parts = [p.lower() for p in current.split(os.pathsep)]
+    added = [f for f in find_tool_folders(local_appdata) if str(f).lower() not in parts]
+    if added:
+        os.environ["PATH"] = os.pathsep.join([str(f) for f in added] + [current])
+    return added
 
 
 def require_tool(name: str) -> str:

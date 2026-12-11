@@ -29,8 +29,8 @@ def is_url(source: str) -> bool:
 def friendly_error(message: str) -> str:
     lowered = message.lower()
     if "not a bot" in lowered or "sign in to confirm" in lowered:
-        hint = ("YouTube asked this computer to prove it isn't a bot. Try again in an hour, "
-                "or put the video file in the Clipper inbox folder.")
+        hint = ("YouTube asked this computer to prove it isn't a bot. This usually clears within an hour: "
+                "press Try again later. Don't sign in with your main Google account to get around it.")
     elif "private video" in lowered or "members-only" in lowered or "join this channel" in lowered:
         hint = "This video is private or members-only, so Clipper can't read it."
     elif "age" in lowered and ("restricted" in lowered or "confirm your age" in lowered):
@@ -125,6 +125,13 @@ def probe_url(url: str, settings, workdir: Path) -> dict:
     if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
         raise ProbeError("This stream is still live or hasn't started. Clip it after it ends.")
     duration = float(info.get("duration") or 0)
+    if duration <= 0 or not info.get("formats"):
+        # yt-dlp hides why there are no formats (often YouTube's bot check); ask again to hear the reason
+        try:
+            with yt_dlp.YoutubeDL(ydl_options(settings, None, skip_download=True)) as ydl:
+                ydl.extract_info(url, download=False)
+        except Exception as exc:
+            raise ProbeError(friendly_error(str(exc))) from exc
     if duration <= 0:
         raise ProbeError("YouTube didn't report a length for this video yet. Try again later.")
 

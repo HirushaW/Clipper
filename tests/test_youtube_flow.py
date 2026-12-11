@@ -45,6 +45,7 @@ class FakeYDL:
         assert not download
         meta = {"id": "abc123", "title": "My stream", "duration": 40, "webpage_url": url,
                 "channel": "Someone", "live_status": "was_live", "language": "en",
+                "formats": [{"format_id": "249", "acodec": "opus", "vcodec": "none"}],
                 "heatmap": [{"start_time": i * 4.0, "end_time": (i + 1) * 4.0, "value": 1.0 if i == 7 else 0.2}
                             for i in range(10)],
                 "subtitles": {"live_chat": [{"ext": "json"}]},
@@ -121,6 +122,33 @@ def test_live_and_bot_check_are_explained(fake_ydl, tmp_path, monkeypatch):
     monkeypatch.setattr(FakeYDL, "extract_info", blocked)
     with pytest.raises(ProbeError, match="isn't a bot"):
         probe(URL, Settings(), tmp_path)
+
+
+def test_hidden_bot_check_is_explained(fake_ydl, tmp_path, monkeypatch):
+    """With ignore_no_formats_error yt-dlp returns no formats and no length instead of the bot error."""
+    def half_blocked(self, url, download=False):
+        if self.options.get("ignore_no_formats_error"):
+            return {"id": "abc123", "title": "My stream", "webpage_url": url, "formats": []}
+        import yt_dlp
+        raise yt_dlp.utils.DownloadError("ERROR: [youtube] abc123: Sign in to confirm you're not a bot")
+    monkeypatch.setattr(FakeYDL, "extract_info", half_blocked)
+    with pytest.raises(ProbeError, match="isn't a bot"):
+        probe(URL, Settings(), tmp_path)
+
+
+def test_winget_tool_folders_are_found(tmp_path, monkeypatch):
+    from clipper.utils import add_tool_folders_to_path, find_tool_folders
+    pkgs = tmp_path / "Microsoft" / "WinGet" / "Packages"
+    ff = pkgs / "Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe" / "ffmpeg-9.1-full_build" / "bin"
+    deno = pkgs / "DenoLand.Deno_Microsoft.Winget.Source_8wekyb3d8bbwe"
+    ff.mkdir(parents=True)
+    deno.mkdir(parents=True)
+    (ff / "ffmpeg.exe").write_text("")
+    (deno / "deno.exe").write_text("")
+    assert find_tool_folders(str(tmp_path)) == [ff, deno]
+    monkeypatch.setenv("PATH", "/usr/bin")
+    assert add_tool_folders_to_path(str(tmp_path)) == [ff, deno]
+    assert add_tool_folders_to_path(str(tmp_path)) == []          # not added twice
 
 
 def test_whole_youtube_job_downloads_only_parts(fake_ydl, tmp_path):

@@ -42,11 +42,13 @@ echo [1/4] Python OK
 rem ------------------------------------------------------------------
 rem 2. FFmpeg (cuts and renders the clips)
 rem ------------------------------------------------------------------
+call :find_winget_tools
 where ffmpeg >nul 2>nul
 if not errorlevel 1 goto have_ffmpeg
 echo [2/4] FFmpeg was not found. Installing it (one time only) ...
 call :need_winget || goto fail
 winget install -e --id Gyan.FFmpeg --accept-package-agreements --accept-source-agreements
+call :find_winget_tools
 where ffmpeg >nul 2>nul
 if not errorlevel 1 goto have_ffmpeg
 echo.
@@ -59,11 +61,13 @@ echo [2/4] FFmpeg OK
 rem ------------------------------------------------------------------
 rem 3. Deno (yt-dlp needs it for YouTube links; local files work without it)
 rem ------------------------------------------------------------------
+call :find_winget_tools
 where deno >nul 2>nul
 if not errorlevel 1 goto have_deno
 echo [3/4] Installing Deno for YouTube links (one time only) ...
 where winget >nul 2>nul
 if not errorlevel 1 winget install -e --id DenoLand.Deno --accept-package-agreements --accept-source-agreements
+call :find_winget_tools
 where deno >nul 2>nul
 if errorlevel 1 echo       Deno not found yet. Video files still work; for YouTube links, restart this file later.
 :have_deno
@@ -117,6 +121,14 @@ echo.
 echo "winget" is missing. Update "App Installer" from the Microsoft Store,
 echo or install the missing program by hand (see README.md), then try again.
 exit /b 1
+
+rem winget sometimes doesn't create its Links shortcuts; look in its Packages folder instead.
+:find_winget_tools
+set "WGP=%LOCALAPPDATA%\Microsoft\WinGet\Packages"
+if not exist "%WGP%" exit /b 0
+for /d %%D in ("%WGP%\Gyan.FFmpeg*") do for /d %%V in ("%%D\*") do if exist "%%V\bin\ffmpeg.exe" set "PATH=%%V\bin;%PATH%"
+for /d %%D in ("%WGP%\DenoLand.Deno*") do if exist "%%D\deno.exe" set "PATH=%%D;%PATH%"
+exit /b 0
 
 :fail
 echo.
