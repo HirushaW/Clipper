@@ -1,0 +1,10 @@
+# Same as: pip install ".[laptop]"
+yt-dlp[default]>=2026.12.6
+numpy>=1.26
+requests>=2.31
+google-api-python-client>=2.200
+google-auth-oauthlib>=1.5
+google-auth>=2.30
+faster-whisper>=1.2.1
+opencv-python-headless>=4.9
+psutil>=7.0
