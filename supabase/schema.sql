@@ -106,6 +106,8 @@ begin
   return public.is_owner();
 end $$;
 
+alter table public.jobs add column if not exists checkpoints jsonb;
+
 alter table public.owners enable row level security;
 alter table public.devices enable row level security;
 alter table public.pairing_codes enable row level security;
@@ -252,6 +254,7 @@ begin
     video = coalesce(p_fields->'video', video),
     moment_map = coalesce(p_fields->'moment_map', moment_map),
     notes = coalesce(p_fields->'notes', notes),
+    checkpoints = coalesce(p_fields->'checkpoints', checkpoints),
     drive_folder_link = coalesce(p_fields->>'drive_folder_link', drive_folder_link)
    where id = p_job and device_id = d.id and status = 'running'
   returning cancel_requested into cancel;
@@ -307,6 +310,7 @@ begin
     video = coalesce(p_fields->'video', video),
     moment_map = coalesce(p_fields->'moment_map', moment_map),
     notes = coalesce(p_fields->'notes', notes),
+    checkpoints = coalesce(p_fields->'checkpoints', checkpoints),
     drive_folder_link = coalesce(p_fields->>'drive_folder_link', drive_folder_link)
    where id = p_job and device_id = d.id;
 end $$;

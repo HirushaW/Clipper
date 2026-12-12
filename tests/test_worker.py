@@ -64,11 +64,24 @@ def test_job_makes_clips_reports_progress_and_cleans_up(sample_video, tmp_path):
     stages = [c[2].get("stage") for c in api.calls if c[0] == "update" and c[2].get("stage")]
     assert stages[0] == "Reading the video" and "Cutting" in stages and "Saving to Drive" in stages
     assert any(c[2].get("video", {}).get("title") == "sample" for c in api.calls if c[0] == "update")
+    boards = [c[2]["checkpoints"] for c in api.calls if c[0] == "update" and "checkpoints" in c[2]]
+    assert boards[0]["steps"][0]["state"] == "running"                    # live checkpoints while it works
+    assert any(b["clips"] and b["clips"][0]["state"] == "running" for b in boards)
+    final = finish[4]["checkpoints"]
+    assert {s["state"] for s in final["steps"]} <= {"done", "skipped"} and final["clips"][0]["state"] == "done"
     (job_id, clip), = api.clips
     assert clip["number"] == 1 and Path(clip["saved_path"]).is_file() and clip["reasons"]
     assert not any((tmp_path / "work").iterdir())          # work folder removed after saving
     folder = Path(clip["saved_path"]).parent
     assert (folder / "clips.json").is_file()
+
+
+def test_whose_note_is_plain():
+    from clipper.worker.main import Worker
+    assert "someone else's video" in Worker.whose_note("other", {})[0]
+    assert "own video" in Worker.whose_note("own", {"signals_used": {"chat": 0.3}})[0]
+    assert Worker.whose_note("own", {"signals_used": {"retention": 0.3}}) == []
+    assert Worker.whose_note(None, {}) == []
 
 
 def test_cancel_from_the_website(sample_video, tmp_path):

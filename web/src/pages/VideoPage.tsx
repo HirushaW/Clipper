@@ -1,6 +1,7 @@
 import { ExternalLink, FolderOpen, Play } from "lucide-react";
 import { useNavigate, useParams, Link } from "react-router";
 import { jobTitle, statusText } from "../components/JobRow";
+import { LiveProgress } from "../components/LiveProgress";
 import { MomentMap } from "../components/MomentMap";
 import { Button, ErrorNote, Panel, ProgressBar, Spinner } from "../components/ui";
 import { useClips, useCreateJob, useJob, useStopJob } from "../lib/data";
@@ -76,6 +77,8 @@ export function VideoPage() {
         {j.status === "failed" && j.error && <p className="mt-3 text-chat">{j.error}</p>}
         <ErrorNote error={stop.error ?? retry.error} />
       </Panel>
+
+      <LiveProgress job={j} />
 
       <section aria-labelledby="map">
         <h2 id="map" className="mb-3 text-lg font-bold">Moment Map</h2>

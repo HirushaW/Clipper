@@ -24,6 +24,7 @@ from ..pipeline import Cancelled, clean_job, make_clips, recut
 from ..probe import ProbeError
 from ..utils import log, setup_logging
 from .api import Api, ApiError, NotPaired
+from .checkpoints import Tracker
 from .system import snapshot
 
 CONFIG_FILE = drive.HOME / "worker.json"
@@ -144,22 +145,38 @@ class Worker:
                 else:
                     log.warning("Couldn't move a skipped clip to the bin: %s", exc)
 
+    @staticmethod
+    def whose_note(whose: str | None, report: dict) -> list[str]:
+        """Says plainly which signals a video of this kind can use (the report says which were used)."""
+        if whose == "other":
+            return ["This is someone else's video, so Clipper used only public signals: most replayed, chat, "
+                    "captions and sound. Private audience-retention data belongs to the owner."]
+        if whose == "own" and "retention" not in (report.get("signals_used") or {}):
+            return ["Marked as your own video. Your private audience-retention graph isn't connected to the "
+                    "laptop yet, so Clipper used the public signals."]
+        return []
+
     # ------------------------------------------------------------ jobs
     def run_job(self, job: dict) -> None:
         job_id = job["id"]
         self.job_id, self.stage = job_id, "Starting"
         self.cancel.clear()
-        last = {"time": 0.0, "stage": None}
+        last = {"time": 0.0, "stage": None, "sig": None}
+        tracker = Tracker(use_audio=(job.get("settings") or {}).get("use_audio", True) is not False,
+                          llm=(job.get("settings") or {}).get("llm") or job.get("llm_provider") or "none")
         log.info("Job %s: %s", job_id[:8], job["source"])
 
         def progress(fraction: float, message: str) -> None:
             stage = stage_of(message)
+            tracker.feed(fraction, message)
             now = time.time()
-            if stage != last["stage"] or now - last["time"] >= PROGRESS_EVERY or fraction >= 1.0:
-                last.update(time=now, stage=stage)
+            changed = tracker.signature() != last["sig"]
+            if stage != last["stage"] or changed or now - last["time"] >= PROGRESS_EVERY or fraction >= 1.0:
+                last.update(time=now, stage=stage, sig=tracker.signature())
                 self.stage = stage
                 try:
-                    if self.api.update(job_id, progress=round(fraction, 3), stage=stage, message=message):
+                    if self.api.update(job_id, progress=round(fraction, 3), stage=stage, message=message,
+                                       checkpoints=tracker.snapshot()):
                         self.cancel.set()
                 except ApiError as exc:
                     log.warning("Progress update failed: %s", exc)
@@ -168,7 +185,9 @@ class Worker:
             if name == "video":
                 self.api.update(job_id, video=data)
             elif name == "moment_map":
-                self.api.update(job_id, moment_map=data["moment_map"], notes=data["notes"])
+                tracker.plan(data.get("planned") or [])
+                self.api.update(job_id, moment_map=data["moment_map"], notes=data["notes"],
+                                checkpoints=tracker.snapshot())
 
         holder: dict = {}
 
@@ -211,17 +230,24 @@ class Worker:
                     except Exception as exc:
                         log.warning("Couldn't save clips.json: %s", exc)
                 count = len(report["clips"])
+                notes = report["notes"] + self.whose_note((job.get("settings") or {}).get("whose"), report)
                 self.api.finish(job_id, "done", message=f"{count} clip{'s' if count != 1 else ''} ready",
-                                video=report["video"], moment_map=report["moment_map"], notes=report["notes"])
+                                video=report["video"], moment_map=report["moment_map"], notes=notes,
+                                checkpoints=tracker.snapshot())
         except Cancelled:
-            self.api.finish(job_id, "cancelled", message="Stopped")
+            tracker.stop()
+            self.api.finish(job_id, "cancelled", message="Stopped", checkpoints=tracker.snapshot())
         except drive.DriveAuthError as exc:
-            self.api.finish(job_id, "failed", f"Google Drive needs reconnecting. {exc}")
+            tracker.fail()
+            self.api.finish(job_id, "failed", f"Google Drive needs reconnecting. {exc}", checkpoints=tracker.snapshot())
         except (ProbeError, ValueError) as exc:
-            self.api.finish(job_id, "failed", str(exc))
+            tracker.fail()
+            self.api.finish(job_id, "failed", str(exc), checkpoints=tracker.snapshot())
         except Exception as exc:
             log.error("Job failed:\n%s", traceback.format_exc())
-            self.api.finish(job_id, "failed", f"Something went wrong on the laptop: {str(exc)[:400]}")
+            tracker.fail()
+            self.api.finish(job_id, "failed", f"Something went wrong on the laptop: {str(exc)[:400]}",
+                            checkpoints=tracker.snapshot())
         finally:
             if workdir:
                 clean_job(workdir)

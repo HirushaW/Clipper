@@ -31,6 +31,7 @@ export function NewClips() {
   const create = useCreateJob();
 
   const [s, setS] = useState<ClipSettings>(DEFAULT_SETTINGS);
+  const [whose, setWhose] = useState<"" | "own" | "other">("");
   const [allowed, setAllowed] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -67,8 +68,8 @@ export function NewClips() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!allowed || timeProblem) return;
-    const settings: Partial<ClipSettings> = { ...s };
+    if (!allowed || !whose || timeProblem) return;
+    const settings: Partial<ClipSettings> = { ...s, whose };
     if (start !== undefined) settings.start = start;
     if (end !== undefined) settings.end = end;
     const job = await create.mutateAsync({ source: link, settings });
@@ -90,6 +91,33 @@ export function NewClips() {
       </div>
 
       <Panel className="flex flex-col gap-6 p-5 md:p-7">
+        <fieldset>
+          <legend className="font-bold">Whose video is this?</legend>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {(
+              [
+                ["own", "My own video", "On a channel you run. Uses everything Clipper can read."],
+                ["other", "Someone else's video", "Needs the creator's permission. Uses public signals only."],
+              ] as const
+            ).map(([value, title, hint]) => (
+              <label
+                key={value}
+                className={`flex cursor-pointer flex-col rounded-xl border p-4 has-focus-visible:outline-3 has-focus-visible:outline-replay ${
+                  whose === value ? "border-replay bg-replay/15" : "border-line hover:border-muted"
+                }`}
+              >
+                <input type="radio" name="whose" className="sr-only" checked={whose === value} onChange={() => { setWhose(value); setAllowed(false); }} />
+                <span className="font-bold">{title}</span>
+                <span className="text-sm text-muted">{hint}</span>
+              </label>
+            ))}
+          </div>
+          <p className="mt-2 text-sm text-muted">
+            YouTube videos and streams give the best results. Streams from other sites (Twitch, Kick, Facebook, X) work
+            only when they have ended, and then Clipper uses the sound alone.
+          </p>
+        </fieldset>
+
         <div>
           <label htmlFor="count" className="flex items-baseline justify-between">
             <span>How many clips</span>
@@ -189,9 +217,11 @@ export function NewClips() {
       </Panel>
 
       <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-line p-4">
-        <input type="checkbox" checked={allowed} onChange={(e) => setAllowed(e.target.checked)} className="mt-1 size-5 accent-[var(--color-cut)]" />
+        <input type="checkbox" checked={allowed} disabled={!whose} onChange={(e) => setAllowed(e.target.checked)} className="mt-1 size-5 accent-[var(--color-cut)]" />
         <span>
-          I own this video or have the creator's permission to clip it.
+          {whose === "other"
+            ? "The creator gave me permission to clip this video."
+            : "I own this video."}
           <span className="block text-sm text-muted">Clipper never posts anything. You decide what to upload, and where.</span>
         </span>
       </label>
@@ -202,11 +232,15 @@ export function NewClips() {
           <p>About {estimateMinutes(s.clips, s.captions)} minutes once your laptop starts.</p>
           <LaptopLine />
         </div>
-        <Button variant="cut" type="submit" disabled={!allowed || Boolean(timeProblem) || create.isPending} className="px-8">
+        <Button variant="cut" type="submit" disabled={!allowed || !whose || Boolean(timeProblem) || create.isPending} className="px-8">
           {create.isPending ? "Sending" : `Make ${s.clips} clips`}
         </Button>
       </div>
-      {!allowed && <p className="-mt-3 text-right text-sm text-muted">Tick the permission box to continue.</p>}
+      {(!allowed || !whose) && (
+        <p className="-mt-3 text-right text-sm text-muted">
+          {!whose ? "Choose whose video this is, then tick the box." : "Tick the permission box to continue."}
+        </p>
+      )}
     </form>
   );
 }

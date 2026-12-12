@@ -110,8 +110,12 @@ def test_pairing_and_worker_flow(db):
     job = call(db, "select public.worker_claim_job(%s)", token)
     assert job["id"] == str(job_id) and job["status"] == "running" and job["llm_key"] == "k"
     assert call(db, "select public.worker_claim_job(%s)", token) is None      # not handed out twice
-    fields = json.dumps({"progress": 0.5, "stage": "Finding moments", "video": {"title": "T"}})
+    fields = json.dumps({"progress": 0.5, "stage": "Finding moments", "video": {"title": "T"},
+                         "checkpoints": {"steps": [{"key": "read", "state": "done"}], "clips": []}})
     assert call(db, "select public.worker_update_job(%s, %s, %s::jsonb)", token, job_id, fields) is False
+    reset(db)
+    assert call(db, "select checkpoints->'steps'->0->>'state' from public.jobs where id = %s", job_id) == "done"
+    as_user(db, None, "anon")
     clip = json.dumps({"number": 1, "title": "Wow", "reasons": ["chat burst"], "start": 10, "end": 40,
                        "score": 0.9, "drive_file_id": "f1", "drive_link": "https://drive/f1"})
     clip_id = call(db, "select public.worker_add_clip(%s, %s, %s::jsonb)", token, job_id, clip)

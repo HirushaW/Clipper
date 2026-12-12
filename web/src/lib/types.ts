@@ -17,7 +17,22 @@ export interface VideoInfo {
   thumbnail?: string | null;
 }
 
+export interface Checkpoints {
+  steps: { key: string; label: string; state: "waiting" | "running" | "done" | "skipped" | "failed" | "stopped"; detail?: string }[];
+  clips: {
+    n: number;
+    state: "waiting" | "running" | "done" | "failed" | "stopped";
+    stage?: "download" | "captions" | "render" | "save";
+    pct?: number;
+    start?: number;
+    end?: number;
+  }[];
+  total: number;
+  current: number;
+}
+
 export interface ClipSettings {
+  whose?: "own" | "other";
   clips: number;
   min_len: number;
   max_len: number;
@@ -47,6 +62,7 @@ export interface Job {
   cancel_requested: boolean;
   video: VideoInfo | null;
   moment_map: MomentMapData | null;
+  checkpoints: Checkpoints | null;
   notes: string[] | null;
   error: string | null;
   drive_folder_link: string | null;
