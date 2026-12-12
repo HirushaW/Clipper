@@ -125,6 +125,17 @@ begin
   end loop;
 end $$;
 
+-- Table access for the signed-in owner (the website). Written out in full so it also works when
+-- Supabase's "grant API access to new tables automatically" option is off. Row-level security
+-- above still decides which rows; nothing here is granted to anon.
+grant usage on schema public to anon, authenticated;
+revoke all on public.owners, public.devices, public.pairing_codes, public.jobs, public.clips, public.app_settings from anon;
+grant select on public.owners to authenticated;
+grant select, update on public.devices to authenticated;
+grant select, insert, update on public.jobs to authenticated;
+grant select, update on public.clips to authenticated;
+grant select, update on public.app_settings to authenticated;
+
 -- ------------------------------------------------------------------ pairing
 
 create or replace function public.create_pairing_code() returns text
