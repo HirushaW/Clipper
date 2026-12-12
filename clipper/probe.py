@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-import time
 from pathlib import Path
 
 from .online.chat import read_chat
@@ -27,16 +26,7 @@ def is_url(source: str) -> bool:
     return bool(re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", (source or "").strip()))
 
 
-_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|\[[0-9;]*m")
-
-
-def clean(text: str) -> str:
-    """yt-dlp colours its errors with ANSI codes, which show up as boxes on the website."""
-    return _ANSI.sub("", text or "").replace("\x1b", "")
-
-
 def friendly_error(message: str) -> str:
-    message = clean(message)
     lowered = message.lower()
     if "not a bot" in lowered or "sign in to confirm" in lowered:
         hint = ("YouTube asked this computer to prove it isn't a bot. This usually clears within an hour: "
@@ -55,55 +45,6 @@ def friendly_error(message: str) -> str:
     return f"{hint} (yt-dlp said: {first[:300]})"
 
 
-# YouTube's bot check depends on which "player" yt-dlp pretends to be. When one is refused, try the next;
-# the one that worked is remembered for the rest of the run (and the next jobs).
-CLIENT_CHAIN = (None, "tv", "web_safari", "mweb", "android_vr", "web_embedded")
-RETRY_PAUSE = 20.0
-_working = {"client": None}
-COOKIES_FILE = Path.home() / ".clipper" / "cookies.txt"
-
-
-def is_blocked(message: str) -> bool:
-    lowered = clean(message).lower()
-    return any(key in lowered for key in ("not a bot", "sign in to confirm", "requested format is not available",
-                                          "http error 403", "po token", "confirm your age"))
-
-
-def with_clients(settings, make_options, action, label: str = "YouTube"):
-    """Run action(options) with each player client until one gets past the bot check.
-
-    `make_options()` returns a fresh options dict. After a whole lap fails, wait a little and try one more lap
-    (the check often clears within seconds on a new connection).
-    """
-    chain = list(CLIENT_CHAIN)
-    first = _working["client"]
-    if first in chain:
-        chain.remove(first)
-        chain.insert(0, first)
-    last: Exception | None = None
-    for lap in range(2):
-        for client in chain:
-            options = make_options()
-            if client:
-                options["extractor_args"] = {"youtube": {"player_client": [client]}}
-            try:
-                result = action(options)
-                if _working["client"] != client:
-                    log.info("%s: the '%s' player works, using it", label, client or "default")
-                _working["client"] = client
-                return result
-            except Exception as exc:
-                if not is_blocked(str(exc)):
-                    raise
-                last = exc
-                log.info("%s: the '%s' player was refused (%s)", label, client or "default",
-                         clean(str(exc)).splitlines()[0][:120] if str(exc).strip() else "blocked")
-        if lap == 0:
-            log.info("%s: every player was refused, waiting %.0f s and trying once more", label, RETRY_PAUSE)
-            time.sleep(RETRY_PAUSE)
-    raise last
-
-
 def ydl_options(settings, workdir: Path | None = None, **extra) -> dict:
     options = {
         "quiet": True,
@@ -119,9 +60,6 @@ def ydl_options(settings, workdir: Path | None = None, **extra) -> dict:
         options["cookiesfrombrowser"] = (settings.cookies_from_browser,)
     if getattr(settings, "cookies", None):
         options["cookiefile"] = settings.cookies
-    elif COOKIES_FILE.is_file():
-        # opt-in: a cookies.txt from a spare YouTube account (never your main one) placed here by hand
-        options["cookiefile"] = str(COOKIES_FILE)
     options.update(extra)
     return options
 
@@ -161,12 +99,9 @@ def _download_text(url: str, settings, workdir: Path, video_id: str, extra: dict
     """Download one subtitle-like text file in its own yt-dlp call; failures only log."""
     yt_dlp = _yt_dlp()
     before = set(workdir.glob(f"{video_id}*{suffix}"))
-    def run(options):
-        with yt_dlp.YoutubeDL(options) as ydl:
-            ydl.download([url])
-
     try:
-        with_clients(settings, lambda: ydl_options(settings, workdir, skip_download=True, **extra), run, "Probe")
+        with yt_dlp.YoutubeDL(ydl_options(settings, workdir, skip_download=True, **extra)) as ydl:
+            ydl.download([url])
     except Exception as exc:
         log.warning("Probe: %s download failed (%s)", suffix, str(exc).splitlines()[0][:200])
     found = [p for p in workdir.glob(f"{video_id}*{suffix}") if p.stat().st_size > 0]
@@ -176,13 +111,10 @@ def _download_text(url: str, settings, workdir: Path, video_id: str, extra: dict
 
 def probe_url(url: str, settings, workdir: Path) -> dict:
     yt_dlp = _yt_dlp()
-    def extract(options):
-        with yt_dlp.YoutubeDL(options) as ydl:
-            return ydl.extract_info(url, download=False)
-
     try:
-        info = with_clients(settings, lambda: ydl_options(settings, None, skip_download=True,
-                                                          ignore_no_formats_error=True), extract, "Probe")
+        with yt_dlp.YoutubeDL(ydl_options(settings, None, skip_download=True,
+                                          ignore_no_formats_error=True)) as ydl:
+            info = ydl.extract_info(url, download=False)
     except Exception as exc:
         raise ProbeError(friendly_error(str(exc))) from exc
     if info.get("_type") == "playlist":
@@ -196,7 +128,8 @@ def probe_url(url: str, settings, workdir: Path) -> dict:
     if duration <= 0 or not info.get("formats"):
         # yt-dlp hides why there are no formats (often YouTube's bot check); ask again to hear the reason
         try:
-            with_clients(settings, lambda: ydl_options(settings, None, skip_download=True), extract, "Probe")
+            with yt_dlp.YoutubeDL(ydl_options(settings, None, skip_download=True)) as ydl:
+                ydl.extract_info(url, download=False)
         except Exception as exc:
             raise ProbeError(friendly_error(str(exc))) from exc
     if duration <= 0:
