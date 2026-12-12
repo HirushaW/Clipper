@@ -129,7 +129,7 @@ def frame_plan(src_w: int, src_h: int, out_w: int, out_h: int, face: dict | None
             crop_w = max(float(bw), bh * slot)
             vertical_focus = 0.5
         else:
-            crop_w = max(face["w"] * 3.4, 320.0)
+            crop_w = max(face["w"] * 4.2, 400.0)
             vertical_focus = 0.45
         # crop box with the same shape as the camera slot
         crop_h = crop_w / slot
@@ -156,7 +156,7 @@ def frame_filter(src_w: int, src_h: int, out_w: int, out_h: int, plan: dict) -> 
     outputs = ["bgsrc", "fgsrc"] + (["camsrc"] if cam else [])
     parts = [
         f"[0:v]split={len(outputs)}" + "".join(f"[{name}]" for name in outputs),
-        f"[bgsrc]{background},eq=brightness=-0.15:saturation=1.15[bg]",
+        f"[bgsrc]{background},eq=brightness=-0.08:saturation=1.15[bg]",
         f"[fgsrc]scale={fg_w}:{fg_h}[fg]",
     ]
     if cam:
