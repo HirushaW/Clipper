@@ -8,7 +8,9 @@ on this computer, ffprobe reads its length and size.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
+import time
 from pathlib import Path
 
 from .online.chat import read_chat
@@ -26,11 +28,47 @@ def is_url(source: str) -> bool:
     return bool(re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", (source or "").strip()))
 
 
+_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|\[[0-9;]*m")
+BLOCK_FILE = Path.home() / ".clipper" / "youtube_block.json"
+COOLDOWN_HOURS = 3.0
+
+
+def clean(text: str) -> str:
+    """yt-dlp colours its errors with ANSI codes, which show up as boxes on the website."""
+    return _ANSI.sub("", text or "").replace("\x1b", "")
+
+
+def is_bot_check(message: str) -> bool:
+    lowered = clean(message).lower()
+    return "not a bot" in lowered or "sign in to confirm" in lowered
+
+
+def note_block() -> None:
+    """Remember that YouTube limited this laptop, so later jobs wait instead of asking again."""
+    try:
+        BLOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+        BLOCK_FILE.write_text(json.dumps({"at": time.time()}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def block_wait_hours() -> float:
+    """Hours left of the pause after YouTube's bot check (0 when there is none)."""
+    try:
+        at = float(json.loads(BLOCK_FILE.read_text(encoding="utf-8"))["at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0.0
+    return max(0.0, COOLDOWN_HOURS - (time.time() - at) / 3600.0)
+
+
 def friendly_error(message: str) -> str:
+    message = clean(message)
     lowered = message.lower()
     if "not a bot" in lowered or "sign in to confirm" in lowered:
-        hint = ("YouTube asked this computer to prove it isn't a bot. This usually clears within an hour: "
-                "press Try again later. Don't sign in with your main Google account to get around it.")
+        note_block()
+        hint = ("YouTube is limiting this laptop right now (its bot check). It can last several hours, and "
+                "pressing Try again makes it last longer. Clipper will wait about 3 hours before it asks "
+                "YouTube again. Meanwhile you can make clips from a video file on the laptop.")
     elif "private video" in lowered or "members-only" in lowered or "join this channel" in lowered:
         hint = "This video is private or members-only, so Clipper can't read it."
     elif "age" in lowered and ("restricted" in lowered or "confirm your age" in lowered):
@@ -110,6 +148,12 @@ def _download_text(url: str, settings, workdir: Path, video_id: str, extra: dict
 
 
 def probe_url(url: str, settings, workdir: Path) -> dict:
+    wait = block_wait_hours()
+    if wait > 0:
+        # don't ask YouTube again while it is limiting this laptop: every extra request prolongs the block
+        raise ProbeError(f"YouTube is limiting this laptop (its bot check). Clipper is waiting before it asks "
+                         f"again, about {wait:.1f} more hours. You can make clips from a video file on the "
+                         "laptop in the meantime.")
     yt_dlp = _yt_dlp()
     try:
         with yt_dlp.YoutubeDL(ydl_options(settings, None, skip_download=True,

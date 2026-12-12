@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { LaptopLine } from "../components/LaptopLine";
 import { Button, Choice, ErrorNote, Panel, Toggle } from "../components/ui";
 import { useAppSettings, useCreateJob } from "../lib/data";
-import { estimateMinutes, isLink, thumbnailFor, youtubeId } from "../lib/format";
+import { estimateMinutes, isSource, thumbnailFor, youtubeId } from "../lib/format";
 import { DEFAULT_SETTINGS, type ClipSettings } from "../lib/types";
 
 const LENGTHS = [
@@ -48,7 +48,7 @@ export function NewClips() {
 
   const set = <K extends keyof ClipSettings>(key: K, value: ClipSettings[K]) => setS((prev) => ({ ...prev, [key]: value }));
 
-  if (!isLink(link)) {
+  if (!isSource(link)) {
     return (
       <div className="py-6">
         <h1 className="text-xl font-bold">That doesn't look like a link</h1>

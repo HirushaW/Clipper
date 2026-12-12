@@ -52,6 +52,16 @@ export function isLink(text: string): boolean {
   return /^https?:\/\/\S+$/i.test(text.trim());
 }
 
+/** A video file on the laptop, like C:\\Users\\you\\Videos\\stream.mp4 */
+export function isLaptopFile(text: string): boolean {
+  const t = text.trim().replace(/^"(.*)"$/, "$1");
+  return /^[a-z]:[\\/]/i.test(t) || /^\\\\/.test(t) || /^(\/|~\/)/.test(t);
+}
+
+export function isSource(text: string): boolean {
+  return isLink(text) || isLaptopFile(text);
+}
+
 export function thumbnailFor(source: string): string | null {
   const id = youtubeId(source);
   return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null;

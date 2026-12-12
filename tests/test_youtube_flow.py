@@ -120,7 +120,7 @@ def test_live_and_bot_check_are_explained(fake_ydl, tmp_path, monkeypatch):
         import yt_dlp
         raise yt_dlp.utils.DownloadError("ERROR: [youtube] abc123: Sign in to confirm you're not a bot")
     monkeypatch.setattr(FakeYDL, "extract_info", blocked)
-    with pytest.raises(ProbeError, match="isn't a bot"):
+    with pytest.raises(ProbeError, match="limiting this laptop"):
         probe(URL, Settings(), tmp_path)
 
 
@@ -132,7 +132,7 @@ def test_hidden_bot_check_is_explained(fake_ydl, tmp_path, monkeypatch):
         import yt_dlp
         raise yt_dlp.utils.DownloadError("ERROR: [youtube] abc123: Sign in to confirm you're not a bot")
     monkeypatch.setattr(FakeYDL, "extract_info", half_blocked)
-    with pytest.raises(ProbeError, match="isn't a bot"):
+    with pytest.raises(ProbeError, match="limiting this laptop"):
         probe(URL, Settings(), tmp_path)
 
 

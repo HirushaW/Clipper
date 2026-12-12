@@ -44,3 +44,13 @@ def music_file() -> Path:
             "-i", "sine=frequency=220:sample_rate=44100:duration=4", str(path),
         ], check=True)
     return path
+
+
+import pytest as _pytest
+
+
+@_pytest.fixture(autouse=True)
+def _isolated_youtube_block(tmp_path, monkeypatch):
+    """Tests must never read or write the real 'YouTube is limiting this laptop' pause file."""
+    from clipper import probe
+    monkeypatch.setattr(probe, "BLOCK_FILE", tmp_path / "youtube_block.json")

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
-import { isLink } from "../lib/format";
+import { isSource } from "../lib/format";
 import { Button } from "./ui";
 
 /** The one thing Clipper is for: paste a link. */
@@ -11,11 +11,11 @@ export function LinkBox({ autoFocus = false }: { autoFocus?: boolean }) {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!isLink(link)) {
-      setProblem("Paste a full link that starts with https://, like a YouTube video or stream.");
+    if (!isSource(link)) {
+      setProblem("Paste a full link that starts with https://, or the path of a video file on your laptop.");
       return;
     }
-    navigate(`/new?link=${encodeURIComponent(link.trim())}`);
+    navigate(`/new?link=${encodeURIComponent(link.trim().replace(/^"(.*)"$/, "$1"))}`);
   }
 
   return (
@@ -26,10 +26,10 @@ export function LinkBox({ autoFocus = false }: { autoFocus?: boolean }) {
       <div className="flex flex-col gap-2 sm:flex-row">
         <input
           id="link"
-          type="url"
+          type="text"
           inputMode="url"
           autoFocus={autoFocus}
-          placeholder="https://www.youtube.com/watch?v="
+          placeholder="https://www.youtube.com/watch?v=  or  C:\Videos\stream.mp4"
           value={link}
           onChange={(e) => {
             setLink(e.target.value);
