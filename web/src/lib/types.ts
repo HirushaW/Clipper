@@ -33,6 +33,7 @@ export interface Checkpoints {
 
 export interface ClipSettings {
   whose?: "own" | "other";
+  webcam?: string | null;
   clips: number;
   min_len: number;
   max_len: number;

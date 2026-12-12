@@ -19,7 +19,7 @@ def build_command(video: str | Path, start: float, end: float, out_name: str, se
     duration = end - start
     out_w, out_h = settings.output_size
     webcam_px = None
-    if settings.webcam and out_w <= out_h:
+    if settings.webcam and out_w <= out_h and not plan:
         webcam_px = webcam_to_pixels(settings.webcam, src_w, src_h)
 
     if plan:
@@ -77,7 +77,7 @@ def build_command(video: str | Path, start: float, end: float, out_name: str, se
 
 def uses_frame_layout(settings: Settings) -> bool:
     out_w, out_h = settings.output_size
-    return settings.crop == "frame" and out_w < out_h and not settings.webcam
+    return settings.crop == "frame" and out_w < out_h
 
 
 def plan_frame(video, start: float, end: float, settings: Settings, src_w: int, src_h: int,
@@ -86,9 +86,11 @@ def plan_frame(video, start: float, end: float, settings: Settings, src_w: int, 
     if not uses_frame_layout(settings):
         return None
     out_w, out_h = settings.output_size
-    face = find_facecam(video, start, end)
-    plan = frame_plan(src_w, src_h, out_w, out_h, face, title if settings.top_title else None)
-    log.info("Layout: whole video in the middle, camera %s", "on top" if plan["cam"] else "not found")
+    cam_box = webcam_to_pixels(settings.webcam, src_w, src_h) if settings.webcam else None
+    face = None if cam_box else find_facecam(video, start, end)
+    plan = frame_plan(src_w, src_h, out_w, out_h, face, title if settings.top_title else None, cam_box)
+    log.info("Layout: whole video in the middle, camera %s",
+             "on top (marked by hand)" if cam_box else "on top" if plan["cam"] else "not found")
     return plan
 
 

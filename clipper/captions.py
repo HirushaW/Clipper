@@ -24,8 +24,14 @@ def clip_words(words: list[dict], clip_start: float, clip_end: float) -> list[di
     duration = clip_end - clip_start
     out = []
     previous_end = 0.0
+    inside_tag = False
     for word in sorted(words, key=lambda w: w["start"]):
         token = str(word.get("word", "")).strip()
+        # sound tags like [screaming] or [Music] are not speech
+        if token.startswith("[") or inside_tag:
+            inside_tag = not token.endswith("]")
+            continue
+        token = token.replace("♪", "").strip()
         if not token:
             continue
         start = word["start"] - clip_start

@@ -24,6 +24,7 @@ dependencies = [
 laptop = [
     "faster-whisper>=1.2.1",
     "opencv-python-headless>=4.9",
+    "mediapipe>=0.10.21",
     "psutil>=7.0",
 ]
 test = ["pytest>=8", "nbformat", "ipython", "psycopg[binary]>=3.2"]

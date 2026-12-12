@@ -266,7 +266,7 @@ def make_clips(settings: Settings, progress: Progress | None = None,
         label = f"clip {number} of {len(chosen)}"
         clip = cut_clip(info, settings, workdir, number, start, end, boundary_cues, info.get("words") or [],
                         lambda f, m, base=base: step(base + f * 0.43 / len(chosen), m), label, keep_files,
-                        title=cand["title"] or fallback_title(cand["text"] or "", info["title"]))
+                        title=cand["title"] or None)
         clip.update({
             "title": cand["title"] or fallback_title(cand["text"] or clip.pop("heard", ""),
                                                      f"{info['title'][:40]} (clip {number})"),
@@ -280,6 +280,9 @@ def make_clips(settings: Settings, progress: Progress | None = None,
         if clip.get("caption_note"):
             notes.append(clip["caption_note"])
         clip.pop("caption_note", None)
+        if clip.get("layout_note") and clip["layout_note"] not in notes:
+            notes.append(clip["layout_note"])
+        clip.pop("layout_note", None)
         if saver:
             step(base + 0.4 / len(chosen), f"Saving {label}")
             clip.update(saver(clip) or {})
@@ -325,6 +328,14 @@ def cut_clip(info: dict, settings: Settings, workdir: Path, number: int, start: 
     plan = plan_frame(media, local_start, local_end, settings, probe_info["width"], probe_info["height"],
                       title or info["title"])
     seam_y = plan["caption_y"] if plan else seam_position(settings)
+    layout_note = None
+    if plan and not plan["cam"]:
+        from .faces import unavailable_reason
+        why = unavailable_reason()
+        layout_note = (f"Clip {number}: no camera on top (the face finder isn't available: {why[:120]}). "
+                       "Mark the camera box in More options, or run: pip install mediapipe" if why else
+                       f"Clip {number}: no camera found, so the title is on top. "
+                       "You can mark the camera box in More options.")
 
     ass_name = srt_name = None
     heard_text = ""
@@ -384,6 +395,7 @@ def cut_clip(info: dict, settings: Settings, workdir: Path, number: int, start: 
         "srt": str(workdir / srt_name) if srt_name else None,
         "captions_burned_in": bool(ass_name) and settings.captions and caption_note is None,
         "caption_note": caption_note,
+        "layout_note": layout_note,
         "start": round(start, 2),
         "end": round(end, 2),
         "duration": round(end - start, 2),
@@ -416,6 +428,7 @@ def recut(settings: Settings, start: float, end: float, number: int = 1,
                     lambda f, m: step(0.1 + 0.8 * f, m), "the clip", title=title)
     heard = clip.pop("heard", "")
     clip.pop("caption_note", None)
+    clip.pop("layout_note", None)
     clip.update({"title": title or fallback_title(heard, f"{info['title'][:40]} (clip {number})"),
                  "reasons": reasons or ["re-cut by you"], "score": None, "workdir": str(workdir)})
     if saver:

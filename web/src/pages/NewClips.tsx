@@ -202,6 +202,22 @@ export function NewClips() {
               checked={s.use_audio}
               onChange={(v) => set("use_audio", v)}
             />
+            {s.crop === "frame" && s.aspect === "9:16" && (
+              <label className="flex flex-col gap-1">
+                <span>Where the streamer's camera is (optional)</span>
+                <input
+                  value={s.webcam ?? ""}
+                  onChange={(e) => set("webcam", e.target.value.trim() || null)}
+                  placeholder="Find it automatically"
+                  inputMode="text"
+                  className="min-h-11 rounded-xl border border-line bg-page px-3"
+                />
+                <span className="text-sm text-muted">
+                  If the camera isn't found, type its box as left, top, width, height in pixels of the 1920 by 1080
+                  picture, for example 14,430,427,269. Or as fractions, for example 0.01,0.4,0.22,0.25.
+                </span>
+              </label>
+            )}
             <fieldset>
               <legend>Only use part of the video</legend>
               <p className="text-sm text-muted">Leave empty to use all of it.</p>

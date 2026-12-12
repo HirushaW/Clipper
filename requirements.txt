@@ -7,4 +7,5 @@ google-auth-oauthlib>=1.5
 google-auth>=2.30
 faster-whisper>=1.2.1
 opencv-python-headless>=4.9
+mediapipe>=0.10.21
 psutil>=7.0
