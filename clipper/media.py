@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .probe import ProbeError, _yt_dlp, friendly_error, ydl_options
+from .probe import ProbeError, _yt_dlp, friendly_error, with_clients, ydl_options
 from .utils import ffprobe, log
 
 # smallest audio with a known size first (YouTube's opus ~50 kbit/s); HLS ("m3u8") streams have no size
@@ -29,13 +29,18 @@ def download_audio(url: str, settings, workdir: Path) -> Path | None:
     if existing:
         return existing
     yt_dlp = _yt_dlp()
-    options = ydl_options(settings, None, format=AUDIO_FORMAT,
-                          outtmpl={"default": str(workdir / "audio.%(ext)s")},
-                          max_filesize=MAX_AUDIO_MB * 1024 * 1024)
-    log.info("Audio: downloading the audio track only")
-    try:
+    def make():
+        return ydl_options(settings, None, format=AUDIO_FORMAT,
+                           outtmpl={"default": str(workdir / "audio.%(ext)s")},
+                           max_filesize=MAX_AUDIO_MB * 1024 * 1024)
+
+    def run(options):
         with yt_dlp.YoutubeDL(options) as ydl:
             ydl.download([url])
+
+    log.info("Audio: downloading the audio track only")
+    try:
+        with_clients(settings, make, run, "Audio")
     except Exception as exc:
         log.warning("Audio: download failed (%s). Continuing without audio.", str(exc).splitlines()[0][:200])
         return None
@@ -61,18 +66,23 @@ def download_section(url: str, start: float, end: float, settings, workdir: Path
         old.unlink()
     yt_dlp = _yt_dlp()
     height = int(settings.max_height)
-    options = ydl_options(
-        settings, None,
-        format=(f"bv*[height<={height}][vcodec^=avc1]+ba[acodec^=mp4a]/"
-                f"bv*[height<={height}]+ba/b[height<={height}]/bv*+ba/b"),
-        merge_output_format="mp4",
-        outtmpl={"default": str(workdir / f"{name}.%(ext)s")},
-        download_ranges=yt_dlp.utils.download_range_func(None, [(float(start), float(end))]),
-        force_keyframes_at_cuts=bool(exact),
-    )
-    try:
+    def make():
+        return ydl_options(
+            settings, None,
+            format=(f"bv*[height<={height}][vcodec^=avc1]+ba[acodec^=mp4a]/"
+                    f"bv*[height<={height}]+ba/b[height<={height}]/bv*+ba/b"),
+            merge_output_format="mp4",
+            outtmpl={"default": str(workdir / f"{name}.%(ext)s")},
+            download_ranges=yt_dlp.utils.download_range_func(None, [(float(start), float(end))]),
+            force_keyframes_at_cuts=bool(exact),
+        )
+
+    def run(options):
         with yt_dlp.YoutubeDL(options) as ydl:
             ydl.download([url])
+
+    try:
+        with_clients(settings, make, run, "Clip")
     except Exception as exc:
         raise ProbeError(friendly_error(str(exc))) from exc
     found = _find(workdir, name)
