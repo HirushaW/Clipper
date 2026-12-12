@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Russo+One&family=Inter:wght@700;900&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0a0a12;--lime:#c6ff3d;--purple:#8b5cf6;--pink:#ff3d8b;}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);overflow:hidden;font-family:Inter,sans-serif;color:#fff}
+.stage{position:relative;overflow:hidden;background:
+  radial-gradient(ellipse at 20% 30%, rgba(139,92,246,.45), transparent 55%),
+  radial-gradient(ellipse at 85% 80%, rgba(198,255,61,.18), transparent 50%),
+  var(--bg);}
+.grid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);background-size:64px 64px;mask-image:radial-gradient(ellipse at center,#000 30%,transparent 75%)}
+.slash{position:absolute;background:linear-gradient(90deg,var(--purple),var(--pink));transform:skewX(-20deg);opacity:.9}
+.word{font-family:Anton,sans-serif;letter-spacing:.02em;line-height:.9;text-transform:uppercase}
+.word .c{color:var(--lime);text-shadow:0 0 30px rgba(198,255,61,.55)}
+.tag{font-family:Inter;font-weight:900;text-transform:uppercase;letter-spacing:.18em}
+.pill{display:inline-block;background:var(--lime);color:#0a0a12;border-radius:999px;font-weight:900;text-transform:uppercase;letter-spacing:.08em}
+.live{display:inline-flex;align-items:center;gap:.4em;background:#ff2d55;color:#fff;font-weight:900;border-radius:.3em;padding:.15em .5em;letter-spacing:.08em}
+.live i{width:.55em;height:.55em;border-radius:50%;background:#fff;display:inline-block}
+</style></head><body>
+<div id="root"></div>
+<script>
+const mode=new URLSearchParams(location.search).get('m');
+const logoSVG=(s)=>`
+<svg width="${s}" height="${s}" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+ <defs>
+  <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ff3d8b"/></linearGradient>
+  <filter id="glow"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+ </defs>
+ <g fill="none" stroke="#c6ff3d" stroke-width="10" stroke-linecap="round" filter="url(#glow)">
+  <path d="M40 70 V40 H70"/><path d="M130 40 H160 V70"/><path d="M160 130 V160 H130"/><path d="M70 160 H40 V130"/>
+ </g>
+ <path d="M82 62 L142 100 L82 138 Z" fill="url(#g)"/>
+ <path d="M118 52 L96 104 H114 L100 150 L134 92 H114 L128 52 Z" fill="#c6ff3d" stroke="#0a0a12" stroke-width="5" stroke-linejoin="round"/>
+</svg>`;
+const R=document.getElementById('root');
+function stage(w,h,html,extra=''){R.innerHTML=`<div class="stage" style="width:${w}px;height:${h}px;${extra}"><div class="grid"></div>${html}</div>`;}
+
+if(mode==='logo'){
+ stage(800,800,`<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center">${logoSVG(600)}</div>`);
+}
+if(mode==='watermark'){
+ R.innerHTML=`<div style="width:150px;height:150px;background:transparent;display:flex;align-items:center;justify-content:center">${logoSVG(150)}</div>`;
+ document.body.style.background='transparent';
+}
+if(mode==='ytbanner'){
+ // 2560x1440, safe area 1546x423 centred
+ stage(2560,1440,`
+ <div class="slash" style="left:-200px;top:610px;width:3000px;height:14px"></div>
+ <div class="slash" style="left:-200px;top:820px;width:3000px;height:6px;opacity:.5"></div>
+ <div style="position:absolute;left:507px;top:508px;width:1546px;height:423px;display:flex;align-items:center;gap:40px">
+   ${logoSVG(330)}
+   <div>
+     <div class="word" style="font-size:190px">CLUTCH<span class="c">CLIPZ</span></div>
+     <div style="display:flex;gap:24px;align-items:center;margin-top:20px">
+       <span class="live" style="font-size:38px"><i></i>LIVE</span>
+       <span class="tag" style="font-size:38px;color:#e9e5ff">Stream clips • Daily</span>
+     </div>
+   </div>
+ </div>`);
+}
+if(mode==='fbcover'){
+ // 1640x624 ; mobile crops sides -> keep content centred within ~1200
+ stage(1640,624,`
+ <div class="slash" style="left:-100px;top:250px;width:2000px;height:10px"></div>
+ <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:34px">
+   ${logoSVG(250)}
+   <div>
+     <div class="word" style="font-size:150px">CLUTCH<span class="c">CLIPZ</span></div>
+     <div style="display:flex;gap:20px;align-items:center;margin-top:16px">
+       <span class="live" style="font-size:30px"><i></i>LIVE</span>
+       <span class="tag" style="font-size:30px;color:#e9e5ff">Rage • Clutch • Chaos • Daily</span>
+     </div>
+   </div>
+ </div>`);
+}
+if(mode==='shortcover'){
+ stage(1080,1920,`
+ <div style="position:absolute;left:0;right:0;top:0;height:1920px;background:linear-gradient(180deg,rgba(10,10,18,.2),rgba(10,10,18,0) 40%),url('') center/cover"></div>
+ <div style="position:absolute;left:60px;right:60px;top:260px;text-align:center">
+   <div style="display:inline-block;transform:rotate(-3deg);background:#fff;color:#0a0a12;padding:10px 26px" class="word"><span style="font-size:120px">HE DIDN'T</span></div><br>
+   <div style="display:inline-block;transform:rotate(-3deg);background:var(--lime);color:#0a0a12;padding:10px 26px;margin-top:14px" class="word"><span style="font-size:120px">SEE THIS 😭</span></div>
+ </div>
+ <div style="position:absolute;left:0;right:0;top:840px;text-align:center;color:#8f88b8" class="tag"><span style="font-size:40px">[ STREAM FRAME / STREAMER CUT-OUT ]</span></div>
+ <div style="position:absolute;left:60px;bottom:330px;display:flex;align-items:center;gap:18px">
+   <span class="live" style="font-size:40px"><i></i>LIVE</span><span class="tag" style="font-size:40px">@STREAMER</span>
+ </div>
+ <div style="position:absolute;right:50px;bottom:320px">${logoSVG(130)}</div>`);
+}
+</script></body></html>
