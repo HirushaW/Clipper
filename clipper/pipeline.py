@@ -27,8 +27,8 @@ from .online import scoring, signals
 from .online.timeutil import fmt_hms
 from .online.transcript import text_between
 from .probe import ProbeError, probe
-from .render import render_clip, seam_position
-from .transcribe import safe_transcribe
+from .render import plan_frame, render_clip, seam_position
+from .transcribe import last_error, safe_transcribe
 from .utils import ffprobe, log, safe_name, write_json
 
 PAD = 3.0          # seconds downloaded before and after each clip
@@ -265,7 +265,8 @@ def make_clips(settings: Settings, progress: Progress | None = None,
         start, end = scoring.snap_to_cues(cand["start"], cand["end"], boundary_cues, min_len, max_len, duration)
         label = f"clip {number} of {len(chosen)}"
         clip = cut_clip(info, settings, workdir, number, start, end, boundary_cues, info.get("words") or [],
-                        lambda f, m, base=base: step(base + f * 0.43 / len(chosen), m), label, keep_files)
+                        lambda f, m, base=base: step(base + f * 0.43 / len(chosen), m), label, keep_files,
+                        title=cand["title"] or fallback_title(cand["text"] or "", info["title"]))
         clip.update({
             "title": cand["title"] or fallback_title(cand["text"] or clip.pop("heard", ""),
                                                      f"{info['title'][:40]} (clip {number})"),
@@ -276,6 +277,9 @@ def make_clips(settings: Settings, progress: Progress | None = None,
             "transcript": (cand["text"] or clip.get("transcript", ""))[:2000],
         })
         clip.pop("heard", None)
+        if clip.get("caption_note"):
+            notes.append(clip["caption_note"])
+        clip.pop("caption_note", None)
         if saver:
             step(base + 0.4 / len(chosen), f"Saving {label}")
             clip.update(saver(clip) or {})
@@ -302,10 +306,9 @@ def make_clips(settings: Settings, progress: Progress | None = None,
 
 def cut_clip(info: dict, settings: Settings, workdir: Path, number: int, start: float, end: float,
              cues: list[dict], words: list[dict], step: Callable[[float, str], None], label: str = "the clip",
-             keep_files: bool = False) -> dict:
+             keep_files: bool = False, title: str | None = None) -> dict:
     """Download [start, end] (YouTube) or use the file, add captions, render. Returns the clip dict."""
     out_w, out_h = settings.output_size
-    seam_y = seam_position(settings)
     name = f"clip_{number:02d}"
     duration = float(info["duration"])
     if info["kind"] == "youtube":
@@ -319,9 +322,13 @@ def cut_clip(info: dict, settings: Settings, workdir: Path, number: int, start: 
     local_start, local_end = start - section_start, end - section_start
     probe_info = ffprobe(media)
     local_end = min(local_end, probe_info["duration"] or local_end)
+    plan = plan_frame(media, local_start, local_end, settings, probe_info["width"], probe_info["height"],
+                      title or info["title"])
+    seam_y = plan["caption_y"] if plan else seam_position(settings)
 
     ass_name = srt_name = None
     heard_text = ""
+    caption_note = None
     if settings.captions:
         step(0.25, f"Cutting {label}: captions")
         # 1. YouTube's own word timings  2. Whisper on this minute  3. caption lines spread evenly
@@ -338,22 +345,35 @@ def cut_clip(info: dict, settings: Settings, workdir: Path, number: int, start: 
         if local:
             events = write_captions(local, local_start, local_end, workdir / f"{name}.ass", workdir / f"{name}.srt",
                                     out_w, out_h, size=settings.caption_size, color=settings.caption_color,
-                                    highlight=settings.caption_highlight, position=settings.caption_pos, seam_y=seam_y)
+                                    highlight=settings.caption_highlight, position=settings.caption_pos, seam_y=seam_y,
+                                    title=(plan or {}).get("title") if plan and not plan["cam"] else None,
+                                    title_y=(plan or {}).get("title_y"))
             if events:
                 ass_name, srt_name = f"{name}.ass", f"{name}.srt"
             heard_text = " ".join(w["word"] for w in local if local_start <= w["start"] < local_end)
+        else:
+            reason = last_error()
+            caption_note = (f"Clip {number}: no captions, because {reason}." if reason
+                            else f"Clip {number}: no captions, because no speech was found in it.")
+
+    top_title = (plan or {}).get("title") if plan and not plan["cam"] else None
+    if not ass_name and top_title:
+        # no camera on top: the title fills the space, even when captions are off
+        write_captions([], local_start, local_end, workdir / f"{name}.ass", workdir / f"{name}.srt", out_w, out_h,
+                       title=top_title, title_y=plan["title_y"], seam_y=seam_y)
+        ass_name = f"{name}.ass"
 
     step(0.5, f"Cutting {label}: making the video")
     try:
         render_clip(media, local_start, local_end, workdir / f"{name}.mp4", settings,
-                    probe_info["width"], probe_info["height"], probe_info["has_audio"], ass_name)
+                    probe_info["width"], probe_info["height"], probe_info["has_audio"], ass_name, plan)
     except RuntimeError as exc:
         if not ass_name:
             raise
         log.warning("%s: captions failed (%s), making it without captions", label, exc)
         ass_name = None
         render_clip(media, local_start, local_end, workdir / f"{name}.mp4", settings,
-                    probe_info["width"], probe_info["height"], probe_info["has_audio"], None)
+                    probe_info["width"], probe_info["height"], probe_info["has_audio"], None, plan)
     if info["kind"] == "youtube" and not keep_files:
         Path(media).unlink(missing_ok=True)
     return {
@@ -362,7 +382,8 @@ def cut_clip(info: dict, settings: Settings, workdir: Path, number: int, start: 
         "file": f"{name}.mp4",
         "path": str(workdir / f"{name}.mp4"),
         "srt": str(workdir / srt_name) if srt_name else None,
-        "captions_burned_in": bool(ass_name),
+        "captions_burned_in": bool(ass_name) and settings.captions and caption_note is None,
+        "caption_note": caption_note,
         "start": round(start, 2),
         "end": round(end, 2),
         "duration": round(end - start, 2),
@@ -392,8 +413,9 @@ def recut(settings: Settings, start: float, end: float, number: int = 1,
     if end - start < 1.0:
         raise ProbeError("The new start and end are too close together.")
     clip = cut_clip(info, settings, workdir, number, start, end, info["cues"], info.get("words") or [],
-                    lambda f, m: step(0.1 + 0.8 * f, m), "the clip")
+                    lambda f, m: step(0.1 + 0.8 * f, m), "the clip", title=title)
     heard = clip.pop("heard", "")
+    clip.pop("caption_note", None)
     clip.update({"title": title or fallback_title(heard, f"{info['title'][:40]} (clip {number})"),
                  "reasons": reasons or ["re-cut by you"], "score": None, "workdir": str(workdir)})
     if saver:

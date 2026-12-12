@@ -100,7 +100,7 @@ One Python package, `clipper`, made by merging Clipper v1.0 (PR 1) and Clipper O
 
 **Step 6: download only the chosen parts.** `yt-dlp --download-sections "*1:23:40-1:24:30"` for each clip, with a few seconds of padding, at up to 1080p. A 10-clip job downloads about 10 minutes of video instead of a 3-hour stream.
 
-**Step 7: render.** ffmpeg (from v1.0): 9:16 crop (center, follow face, or fit with blurred background), burned-in captions (word timing from captions or Whisper), optional webcam stack for gaming streams. Also keeps 16:9 if you choose.
+**Step 7: render.** ffmpeg (from v1.0): 9:16 layout (default: the whole video in the middle with a blurred background, the streamer camera on top or the title if there is no camera, captions below; or fill, follow face, blurred sides), burned-in captions (word timing from captions or Whisper), optional webcam stack for gaming streams. Also keeps 16:9 if you choose.
 
 **Step 8: save.** Upload each clip, its `.srt` and a `clips.json` summary to `My Drive/Clipper/<YYYY-MM-DD> <title>/`. Delete the local copies afterwards (saves laptop space).
 

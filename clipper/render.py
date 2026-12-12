@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .config import Settings, webcam_to_pixels
-from .layout import build_video_filter, face_center_x
+from .layout import build_video_filter, face_center_x, find_facecam, frame_filter, frame_plan
 from .utils import log, require_tool, run
 
 FPS = 30
@@ -14,7 +14,7 @@ FADE = 1.5
 
 def build_command(video: str | Path, start: float, end: float, out_name: str, settings: Settings,
                   src_w: int, src_h: int, has_audio: bool, ass_name: str | None = None,
-                  face_x: float | None = None) -> tuple[list[str], int | None]:
+                  face_x: float | None = None, plan: dict | None = None) -> tuple[list[str], int | None]:
     """Return (ffmpeg argument list, seam_y). Run it with the clip folder as working directory."""
     duration = end - start
     out_w, out_h = settings.output_size
@@ -22,9 +22,12 @@ def build_command(video: str | Path, start: float, end: float, out_name: str, se
     if settings.webcam and out_w <= out_h:
         webcam_px = webcam_to_pixels(settings.webcam, src_w, src_h)
 
-    video_graph, seam_y = build_video_filter(
-        src_w, src_h, out_w, out_h, settings.crop, face_x, webcam_px, settings.webcam_height,
-    )
+    if plan:
+        video_graph, seam_y = frame_filter(src_w, src_h, out_w, out_h, plan), plan["caption_y"]
+    else:
+        video_graph, seam_y = build_video_filter(
+            src_w, src_h, out_w, out_h, settings.crop, face_x, webcam_px, settings.webcam_height,
+        )
     tail = f"[vbase]fps={FPS}"
     if ass_name:
         # bare filename only: the working directory is the clip folder, so there is no
@@ -72,6 +75,23 @@ def build_command(video: str | Path, start: float, end: float, out_name: str, se
     return cmd, seam_y
 
 
+def uses_frame_layout(settings: Settings) -> bool:
+    out_w, out_h = settings.output_size
+    return settings.crop == "frame" and out_w < out_h and not settings.webcam
+
+
+def plan_frame(video, start: float, end: float, settings: Settings, src_w: int, src_h: int,
+               title: str | None = None) -> dict | None:
+    """Work out the frame layout (and look for the streamer's camera). None if this layout isn't used."""
+    if not uses_frame_layout(settings):
+        return None
+    out_w, out_h = settings.output_size
+    face = find_facecam(video, start, end)
+    plan = frame_plan(src_w, src_h, out_w, out_h, face, title if settings.top_title else None)
+    log.info("Layout: whole video in the middle, camera %s", "on top" if plan["cam"] else "not found")
+    return plan
+
+
 def seam_position(settings: Settings) -> int | None:
     """Y position of the webcam/gameplay seam, where captions go in the webcam layout."""
     out_w, out_h = settings.output_size
@@ -83,18 +103,18 @@ def seam_position(settings: Settings) -> int | None:
 
 def render_clip(video: str | Path, start: float, end: float, out_path: str | Path,
                 settings: Settings, src_w: int, src_h: int, has_audio: bool,
-                ass_name: str | None = None) -> Path:
+                ass_name: str | None = None, plan: dict | None = None) -> Path:
     """Cut, lay out, caption and mix one clip. Always re-encodes, so audio and video stay in sync."""
     out_path = Path(out_path)
     out_w, out_h = settings.output_size
     face_x = None
-    if settings.crop == "face" and out_w <= out_h and not settings.webcam:
+    if plan is None and settings.crop == "face" and out_w <= out_h and not settings.webcam:
         face_x = face_center_x(video, start, end)
     if settings.music and not Path(settings.music).expanduser().is_file():
         raise FileNotFoundError(f"Music file not found: {settings.music}")
     cmd, _seam = build_command(
         Path(video).resolve(), start, end, out_path.name, settings, src_w, src_h, has_audio,
-        ass_name, face_x,
+        ass_name, face_x, plan,
     )
     log.info("Render: %s (%.1f s, %dx%d)", out_path.name, end - start, out_w, out_h)
     run(cmd, cwd=out_path.parent)

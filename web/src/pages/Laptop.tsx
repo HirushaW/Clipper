@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { Button, Choice, ErrorNote, Panel, Spinner, Toggle } from "../components/ui";
 import { useAppSettings, useDevices, usePairingCode, useRemoveDevice, useSaveSettings } from "../lib/data";
 import { ago, isOnline } from "../lib/format";
-import { SUPABASE_KEY, SUPABASE_URL } from "../lib/supabase";
+import { SUPABASE_KEY, SUPABASE_URL, supabase } from "../lib/supabase";
 import { applyTheme, getTheme, type Theme } from "../lib/theme";
 import { DEFAULT_SETTINGS, type AppSettings, type ClipSettings, type Device } from "../lib/types";
 
@@ -14,6 +14,7 @@ export function Laptop() {
       <Devices />
       <Defaults />
       <AiTitles />
+      <PasswordSetting />
       <Appearance />
       <p className="text-sm text-muted">
         <Link to="/privacy" className="underline">Privacy</Link>
@@ -150,7 +151,7 @@ function Defaults() {
       <Panel className="flex flex-col gap-6 p-5">
         <label className="flex flex-col gap-1">
           <span className="flex justify-between">How many clips <span className="tabular font-bold">{d.clips}</span></span>
-          <input type="range" min={1} max={20} value={d.clips} onChange={(e) => set("clips", Number(e.target.value))} className="accent-[var(--color-cut)]" />
+          <input type="range" min={1} max={50} value={d.clips} onChange={(e) => set("clips", Number(e.target.value))} className="accent-[var(--color-cut)]" />
         </label>
         <Choice<ClipSettings["aspect"]>
           label="Shape"
@@ -226,6 +227,50 @@ function AiTitles() {
           {save.isSuccess && <span className="text-sm text-done" role="status">Saved</span>}
         </div>
         <ErrorNote error={save.error} />
+      </Panel>
+    </section>
+  );
+}
+
+function PasswordSetting() {
+  const [password, setPassword] = useState("");
+  const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
+  const [error, setError] = useState<string | null>(null);
+  async function save() {
+    setState("saving");
+    setError(null);
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) {
+      setError(error.message);
+      setState("idle");
+    } else {
+      setPassword("");
+      setState("saved");
+    }
+  }
+  return (
+    <section aria-labelledby="pw" className="flex flex-col gap-4">
+      <h2 id="pw" className="text-lg font-bold">Sign in with a password</h2>
+      <Panel className="flex flex-col gap-4 p-5">
+        <p className="text-muted">
+          Emailed links can be slow or limited. Set a password once, and you can sign in with it from any device.
+        </p>
+        <label className="flex flex-col gap-1">
+          <span>New password (8 or more characters)</span>
+          <input
+            type="password"
+            autoComplete="new-password"
+            minLength={8}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="min-h-11 rounded-xl border border-line bg-page px-3"
+          />
+        </label>
+        <div className="flex items-center gap-3">
+          <Button onClick={save} disabled={password.length < 8 || state === "saving"}>Save password</Button>
+          {state === "saved" && <span className="text-sm text-done" role="status">Saved</span>}
+        </div>
+        <ErrorNote error={error} />
       </Panel>
     </section>
   );

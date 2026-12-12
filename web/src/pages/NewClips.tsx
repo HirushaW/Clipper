@@ -10,6 +10,8 @@ const LENGTHS = [
   { value: "short", label: "15 to 30 s", min: 15, max: 30 },
   { value: "medium", label: "20 to 60 s", min: 20, max: 60 },
   { value: "long", label: "45 to 90 s", min: 45, max: 90 },
+  { value: "longer", label: "1 to 3 min", min: 60, max: 180 },
+  { value: "longest", label: "3 to 10 min", min: 180, max: 600 },
 ] as const;
 type LengthKey = (typeof LENGTHS)[number]["value"];
 
@@ -127,7 +129,7 @@ export function NewClips() {
             id="count"
             type="range"
             min={1}
-            max={20}
+            max={50}
             value={s.clips}
             onChange={(e) => set("clips", Number(e.target.value))}
             className="mt-2 w-full accent-[var(--color-cut)]"
@@ -155,13 +157,30 @@ export function NewClips() {
           onChange={(v) => set("aspect", v)}
         />
 
+        <Choice<ClipSettings["crop"]>
+          label="How the video fits the screen"
+          value={s.crop}
+          options={[
+            { value: "frame", label: "Whole video in the middle" },
+            { value: "center", label: "Fill the screen" },
+            { value: "face", label: "Follow the face" },
+            { value: "fit", label: "Blurred sides" },
+          ]}
+          onChange={(v) => set("crop", v)}
+        />
+        {s.crop === "frame" && s.aspect === "9:16" && (
+          <p className="-mt-3 text-sm text-muted">
+            The video keeps its own shape. The streamer's camera goes on top (the title if there is no camera), and the
+            captions go below.
+          </p>
+        )}
         <Toggle
           label="Burn in captions"
           hint="Word-by-word captions from YouTube's own subtitles, or from your laptop when there are none."
           checked={s.captions}
           onChange={(v) => set("captions", v)}
         />
-        {s.captions && (
+        {s.captions && !(s.crop === "frame" && s.aspect === "9:16") && (
           <Choice<ClipSettings["caption_pos"]>
             label="Caption position"
             value={s.caption_pos}
@@ -182,16 +201,6 @@ export function NewClips() {
               hint="Downloads the sound only (about 20 MB an hour) to find laughs and shouts. Turn off to save data."
               checked={s.use_audio}
               onChange={(v) => set("use_audio", v)}
-            />
-            <Choice<ClipSettings["crop"]>
-              label="Fit to the shape"
-              value={s.crop}
-              options={[
-                { value: "center", label: "Crop the middle" },
-                { value: "face", label: "Follow the face" },
-                { value: "fit", label: "Show everything" },
-              ]}
-              onChange={(v) => set("crop", v)}
             />
             <fieldset>
               <legend>Only use part of the video</legend>

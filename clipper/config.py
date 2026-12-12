@@ -9,7 +9,8 @@ ASPECTS = {
     "1:1": (1080, 1080),
     "16:9": (1920, 1080),
 }
-CROPS = ("center", "face", "fit")
+# frame = whole video in the middle with blur, camera on top and captions below; the rest fill the frame
+CROPS = ("frame", "center", "face", "fit")
 CAPTION_POSITIONS = ("lower", "middle", "upper")
 WHISPER_MODELS = ("tiny", "base", "small", "medium", "large-v3", "turbo")
 LLM_PROVIDERS = ("none", "groq", "gemini")
@@ -111,7 +112,8 @@ class Settings:
     max_len: float = 60.0
     min_gap: float = 120.0
     aspect: str = "9:16"
-    crop: str = "center"
+    crop: str = "frame"
+    top_title: bool = True
     captions: bool = True
     caption_size: int = 80
     caption_color: str = "white"
@@ -156,10 +158,10 @@ class Settings:
         except (TypeError, ValueError) as exc:
             raise ValueError(f"A numeric setting has a non-numeric value: {exc}") from None
 
-        if not 1 <= self.clips <= 30:
-            raise ValueError("Number of clips must be between 1 and 30")
-        if not (5 <= self.min_len <= self.max_len <= 180):
-            raise ValueError("Clip length needs 5 <= min_len <= max_len <= 180 seconds")
+        if not 1 <= self.clips <= 100:
+            raise ValueError("Number of clips must be between 1 and 100")
+        if not (5 <= self.min_len <= self.max_len <= 900):
+            raise ValueError("Clip length needs 5 <= min_len <= max_len <= 900 seconds")
         if not 0 <= self.min_gap <= 3600:
             raise ValueError("Gap between clips must be between 0 and 3600 seconds")
         if self.aspect not in ASPECTS:
@@ -196,6 +198,7 @@ class Settings:
         self.llm_model = self.llm_model or None
         self.llm_key = self.llm_key or None
         self.captions = bool(self.captions)
+        self.top_title = bool(self.top_title)
         self.use_audio = bool(self.use_audio)
 
     def to_dict(self, secrets: bool = False) -> dict:

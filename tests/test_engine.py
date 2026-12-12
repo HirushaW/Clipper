@@ -15,7 +15,7 @@ from tests_helpers import chat_line, probe as ffprobe_json
 
 def test_settings_validation():
     Settings(source="x")
-    for bad in ({"clips": 0}, {"clips": 31}, {"min_len": 30, "max_len": 20}, {"max_len": 200},
+    for bad in ({"clips": 0}, {"clips": 101}, {"min_len": 30, "max_len": 20}, {"max_len": 1000},
                 {"aspect": "4:3"}, {"webcam": "0.1,0.2,0.3"}, {"weights": "chat=abc"}, {"weights": "text=1"},
                 {"min_gap": -1}, {"llm": "ollama"}):
         with pytest.raises(ValueError):

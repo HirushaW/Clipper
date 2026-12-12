@@ -24,7 +24,7 @@ def add_clip_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--min-len", type=float, default=20, help="shortest clip in seconds (default 20)")
     parser.add_argument("--max-len", type=float, default=60, help="longest clip in seconds (default 60)")
     parser.add_argument("--aspect", choices=list(ASPECTS), default="9:16", help="output shape (default 9:16)")
-    parser.add_argument("--crop", choices=list(CROPS), default="center",
+    parser.add_argument("--crop", choices=list(CROPS), default="frame",
                         help="center, face (auto-center on a face) or fit (whole frame on blurred background)")
     parser.add_argument("--captions", dest="captions", action="store_true", default=True,
                         help="burn in captions (default)")

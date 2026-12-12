@@ -37,7 +37,7 @@ export interface ClipSettings {
   min_len: number;
   max_len: number;
   aspect: "9:16" | "1:1" | "16:9";
-  crop: "center" | "face" | "fit";
+  crop: "frame" | "center" | "face" | "fit";
   captions: boolean;
   caption_pos: "lower" | "middle" | "upper";
   caption_size: number;
@@ -127,7 +127,7 @@ export const DEFAULT_SETTINGS: ClipSettings = {
   min_len: 20,
   max_len: 60,
   aspect: "9:16",
-  crop: "center",
+  crop: "frame",
   captions: true,
   caption_pos: "lower",
   caption_size: 80,
