@@ -5,3 +5,6 @@ output/
 tests/data/
 *.egg-info/
 .pytest_cache/
+engage_data/
+approved.json
+engage.config.json
