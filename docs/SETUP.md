@@ -23,8 +23,9 @@ Supabase dashboard.
    - `VITE_SUPABASE_KEY` = the publishable key
 4. **Deploy**. Note the address, like `https://clipper-yourname.vercel.app`.
 5. Back in Supabase: **Authentication > URL Configuration**. Set **Site URL** to that address and add
-   it under **Redirect URLs**.
-6. Open the website and sign in with your email. **The first account that signs in becomes the
+   it under **Redirect URLs**. Under **Authentication > Sign In / Providers > Email**, turn
+   **Confirm email** off, because the free plan sends very few emails.
+6. Open the website and create your account with your email and a password. **The first account that signs in becomes the
    owner**; every other account is refused.
 
 ## 3. Google Drive access (Google Cloud)
@@ -36,14 +37,13 @@ Clipper uses the `drive.file` permission: it can only see the files it creates i
 2. **APIs & Services > Library**: search **Google Drive API** and press **Enable**.
 3. **APIs & Services > OAuth consent screen** (Google Auth Platform) > **Get started**:
    app name `Clipper`, your email, audience **External**, your email again, agree, **Create**.
-4. **Branding**: add your website address as the **home page**, `<website>/privacy` as the
-   **privacy policy** and `<website>/terms` as the **terms of service**.
+4. **Branding**: leave the website links empty. Google doesn't accept a `vercel.app` address there.
 5. **Data access > Add or remove scopes**: tick `.../auth/drive.file` and save.
 6. **Clients > Create client**: type **Desktop app**, name `Clipper laptop`. Press
    **Download JSON** and save the file as `drive_client.json` in the folder
    `C:\Users\<you>\.clipper\` (create the folder if needed).
-7. **Audience > Publish app**. With only `drive.file`, Google doesn't need to review it. If you leave
-   it in Testing instead, add yourself as a test user and expect to sign in again every 7 days.
+7. **Audience**: keep the app in **Testing** and add yourself as a **test user**. Google then ends the
+   sign-in every 7 days, and Clipper opens it again for you when you start it.
 
 Plan B, no Google Cloud at all: install **Google Drive for desktop**, then in
 `C:\Users\<you>\.clipper\worker.json` set `"save_mode": "folder"` and
@@ -57,17 +57,21 @@ syncs them.
    cd $HOME\Desktop
    git clone https://github.com/HirushaW/Clipper.git
    ```
-2. Open the `Clipper` folder and double-click **Start Clipper.bat**. The first time it installs
-   Python, FFmpeg, Deno and Clipper's packages (10 to 15 minutes). If Windows says
-   "Windows protected your PC", choose **More info > Run anyway**.
-3. It asks for the **Project address** and **Public key**: copy them from the website,
-   **Laptop and settings > Add a laptop**.
-4. On the website press **Make a pairing code** and type the code into the black window.
-5. A browser opens for Google Drive. Pick your account and allow access. If Google shows
-   "Google hasn't verified this app", choose **Advanced > Go to Clipper** (it's your own app).
-6. The website now shows **Your laptop is on and ready**. Keep the black window open (you can
-   minimise it). Close it to stop. Next time, double-click Start Clipper.bat again: it updates
-   Clipper and yt-dlp by itself.
+2. Open the `Clipper` folder and double-click **Start Clipper.bat**. This is needed once. It installs
+   Python, FFmpeg, Deno and Clipper's packages (10 to 15 minutes), puts a **Clipper** icon on the
+   Desktop and opens Clipper. If Windows says "Windows protected your PC", choose
+   **More info > Run anyway**.
+3. Clipper asks for the **Project address** and **Public key**: copy them from the website,
+   **Laptop and settings > Add a laptop**, which opens in Chrome by itself.
+4. On the website press **Make a pairing code** and type the code into Clipper.
+5. Google opens in Chrome. Pick your account and allow access. If Google shows
+   "Google hasn't verified this app", choose **Advanced > Go to Clipper** (it's your own app). If
+   Chrome doesn't open, run `.venv\Scripts\python -m clipper drive-login` in the Clipper folder.
+6. The website now shows **Your laptop is on and ready**, and the Clipper window minimises itself.
+
+From then on, **double-click the Clipper icon**. It opens the website in Chrome, updates Clipper and
+yt-dlp, asks you to sign in to Google again if that has expired, and works out of sight. Leave the
+small Clipper window minimised; closing it stops Clipper.
 
 ## 5. First test
 
@@ -84,11 +88,12 @@ products). Only the words spoken in each clip are sent.
 
 | What you see | What to do |
 |---|---|
-| "Sign in to confirm you're not a bot" | Wait an hour and press Try again. Don't use cookies from your main Google account. |
-| "Your laptop is off" | Double-click Start Clipper.bat. Jobs wait until it's on. |
-| "Google Drive needs reconnecting" | Close the window and start it again; it opens Google sign-in. |
+| "YouTube is limiting this laptop" | Clipper waits about 3 hours before it asks YouTube again. Meanwhile, paste the path of a video file on the laptop instead of a link. |
+| "Your laptop is off" | Double-click the Clipper icon. Jobs wait until it's on. |
+| "Google Drive needs reconnecting" | Press **Connect Google Drive** in the Clipper window, or close Clipper and open it again. |
 | "The Google client file is missing" | Step 3.6: put `drive_client.json` in `C:\Users\<you>\.clipper\`. |
-| Missing FFmpeg or Deno | Close the window and start Start Clipper.bat again; it installs them. |
+| Missing FFmpeg or Deno | Close Clipper and double-click Start Clipper.bat; it installs them. |
+| Clipper stops or shows an error | Press **Show details** in the Clipper window to see its log. |
 | "This Clipper belongs to someone else" | Sign in with the account that signed in first. |
 
 ## Clipper Online (Colab, optional)

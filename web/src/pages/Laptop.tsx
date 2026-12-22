@@ -66,7 +66,7 @@ function DeviceCard({ device }: { device: Device }) {
         </p>
       )}
       {missing.length > 0 && (
-        <p className="mt-2 text-sm text-chat">Missing on the laptop: {missing.join(" and ")}. Run Start Clipper.bat again to install it.</p>
+        <p className="mt-2 text-sm text-chat">Missing on the laptop: {missing.join(" and ")}. Double-click Start Clipper.bat in the Clipper folder to install it.</p>
       )}
       {s.yt_dlp && <p className="mt-2 text-sm text-muted">Clipper {s.clipper}, yt-dlp {s.yt_dlp}</p>}
       <ErrorNote error={remove.error} />
@@ -100,10 +100,11 @@ function Devices() {
       <Panel className="p-5">
         <h3 className="font-bold">Add a laptop</h3>
         <ol className="mt-3 list-decimal space-y-2 pl-5 text-muted">
-          <li>On the laptop, open the Clipper folder and double-click <span className="text-ink">Start Clipper.bat</span>.</li>
-          <li>The first time, it asks for the project address and public key below. Copy and paste them.</li>
+          <li>On the laptop, open the Clipper folder and double-click <span className="text-ink">Start Clipper.bat</span>. It installs everything and puts a Clipper icon on the Desktop.</li>
+          <li>The first time, Clipper asks for the project address and public key below. Copy and paste them.</li>
           <li>Then it asks for a pairing code. Make one here and type it in. Codes work for 10 minutes.</li>
-          <li>It opens Google in your browser once, to allow saving clips to your Drive.</li>
+          <li>It opens Google in your browser, to allow saving clips to your Drive.</li>
+          <li>From then on, just double-click the <span className="text-ink">Clipper</span> icon.</li>
         </ol>
         <dl className="mt-4 grid gap-2 text-sm">
           {[

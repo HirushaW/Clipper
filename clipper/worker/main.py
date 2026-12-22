@@ -1,4 +1,4 @@
-"""Run with:  clipper worker   (Start Clipper.bat does this for you)
+"""Run with:  clipper worker   (the Clipper app does this for you, see clipper/app.py)
 
 Every 20 seconds the laptop asks the database for a job. When it gets one it makes the clips,
 saves them to Google Drive and reports progress, so the website can show it live. Every 30
@@ -34,7 +34,10 @@ HEARTBEAT = 30
 TRASH_EVERY = 60
 UPDATE_EVERY = 24 * 3600
 PROGRESS_EVERY = 4
-RESTART_CODE = 3        # Start Clipper.bat restarts the worker when it exits with this
+RESTART_CODE = 3        # the Clipper app restarts the worker when it exits with this
+NOT_PAIRED_CODE = 2     # ... and asks for a new pairing code on this
+JOB_LINE = "Job started"            # the app watches the log for these two
+READY_LINE = "Waiting for videos"
 JOB_KEYS = {f.name for f in dataclasses.fields(Settings)} - {"source", "out", "cookies", "cookies_from_browser",
                                                               "llm_key", "device"}
 STAGES = (("Reading", "Reading the video"), ("Finding", "Finding moments"), ("Writing titles", "Finding moments"),
@@ -85,6 +88,7 @@ class Worker:
         self.stage: str | None = None
         self.cancel = threading.Event()
         self.stop = threading.Event()
+        self.unpaired = False
         self.drive_state = {"mode": config["save_mode"], "connected": None, "message": "Not checked yet"}
         self._drive_checked = 0.0
 
@@ -111,6 +115,7 @@ class Worker:
                     self.cancel.set()
             except NotPaired:
                 log.error("This laptop was removed on the website. Pair it again.")
+                self.unpaired = True
                 self.stop.set()
             except Exception as exc:
                 log.warning("Heartbeat failed: %s", exc)
@@ -164,7 +169,7 @@ class Worker:
         last = {"time": 0.0, "stage": None, "sig": None}
         tracker = Tracker(use_audio=(job.get("settings") or {}).get("use_audio", True) is not False,
                           llm=(job.get("settings") or {}).get("llm") or job.get("llm_provider") or "none")
-        log.info("Job %s: %s", job_id[:8], job["source"])
+        log.info("%s: %s %s", JOB_LINE, job_id[:8], job["source"])
 
         def progress(fraction: float, message: str) -> None:
             stage = stage_of(message)
@@ -257,8 +262,7 @@ class Worker:
     def run(self, once: bool = False) -> int:
         threading.Thread(target=self.heartbeat_loop, daemon=True).start()
         last_trash, started = 0.0, time.time()
-        log.info("Clipper worker is on as '%s'. Leave this window open; it waits for jobs from the website.",
-                 self.config["name"])
+        log.info("%s from the website as '%s'. Clipper works while this is running.", READY_LINE, self.config["name"])
         while not self.stop.is_set():
             try:
                 if time.time() - last_trash >= TRASH_EVERY:
@@ -267,7 +271,7 @@ class Worker:
                 job = self.api.claim()
             except NotPaired as exc:
                 log.error("%s", exc)
-                return 2
+                return NOT_PAIRED_CODE
             except ApiError as exc:
                 log.warning("%s", exc)
                 self.stop.wait(IDLE_POLL * 3)
@@ -276,6 +280,7 @@ class Worker:
                 self.run_job(job)
                 if once:
                     break
+                log.info(READY_LINE)
                 continue
             if once:
                 break
@@ -283,7 +288,7 @@ class Worker:
                 return RESTART_CODE
             self.stop.wait(IDLE_POLL)
         self.stop.set()
-        return 0
+        return NOT_PAIRED_CODE if self.unpaired else 0
 
 
 def update_yt_dlp() -> bool:
@@ -303,9 +308,21 @@ def update_yt_dlp() -> bool:
     return False
 
 
-def run_worker(pair_code: str | None = None, once: bool = False) -> int:
+def stop_with_app() -> None:
+    """The app holds our stdin open. When it closes, even after a crash, don't stay behind unseen."""
+    sys.stdin.read()
+    os._exit(0)
+
+
+def run_worker(pair_code: str | None = None, once: bool = False, app: bool = False) -> int:
+    """`app`: started by the Clipper app, which has already paired and signed in, so never ask here."""
     setup_logging()
     config = load_config()
+    if app:
+        if not config.get("token"):
+            return NOT_PAIRED_CODE
+        threading.Thread(target=stop_with_app, daemon=True).start()
+        return Worker(Api(config["supabase_url"], config["supabase_key"], config["token"]), config).run(once=once)
     if not config["supabase_url"] or not config["supabase_key"]:
         print("First time setup: paste the two values from the website's Laptop page.")
         config["supabase_url"] = input("Project URL: ").strip()

@@ -87,9 +87,9 @@ instead of a link. That skips YouTube completely.
 |---|---|
 | "YouTube is limiting this laptop" / "Sign in to confirm you're not a bot" | YouTube refuses an IP that made many requests. Clipper pauses about 3 hours so it stops adding to it. Wait, or use a video file path meanwhile. Never use cookies from your main Google account. |
 | "Your laptop is off" | Double-click the Clipper icon. Jobs wait until it's on. |
-| "Google Drive needs reconnecting" | Run `.venv\Scripts\python -m clipper drive-login`, or close and reopen Clipper. In Google's Testing mode this is needed every 7 days. |
+| "Google Drive needs reconnecting" | Press **Connect Google Drive** in the Clipper window, or close and reopen Clipper. In Google's Testing mode this is needed every 7 days. |
 | "The Google client file is missing" | Put `drive_client.json` in `C:\Users\<you>\.clipper\`. |
-| Missing FFmpeg or Deno | Close the window and start Start Clipper.bat again; it installs them with winget. |
+| Missing FFmpeg or Deno | Close Clipper and double-click Start Clipper.bat; it installs them with winget. |
 | "This Clipper belongs to someone else" | Sign in with the account that signed in first. |
 | Clips have a title on top, not a camera | No steady face was found. Give the box yourself under **More options > Camera box** (`x,y,width,height`). |
 | No captions | Check the black window for the reason; Whisper needs FFmpeg and runs on the CPU. |

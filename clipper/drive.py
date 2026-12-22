@@ -45,8 +45,11 @@ def _write_private(path: Path, text: str) -> None:
         pass
 
 
-def login(client_file: str | Path = CLIENT_FILE, token_file: str | Path = TOKEN_FILE) -> dict:
-    """Open the browser for Google sign-in (drive.file only) and store the token on this computer."""
+def login(client_file: str | Path = CLIENT_FILE, token_file: str | Path = TOKEN_FILE,
+          timeout: int | None = None) -> dict:
+    """Open the browser for Google sign-in (drive.file only) and store the token on this computer.
+
+    `timeout`: give up after this many seconds without an answer (default: wait forever)."""
     from google_auth_oauthlib.flow import InstalledAppFlow
 
     client_file = Path(client_file)
@@ -56,6 +59,7 @@ def login(client_file: str | Path = CLIENT_FILE, token_file: str | Path = TOKEN_
             "(Clipper Drive project > Clients > Download JSON) and save it there. See docs/SETUP.md.")
     flow = InstalledAppFlow.from_client_secrets_file(str(client_file), SCOPES)
     creds = flow.run_local_server(port=0, open_browser=True, prompt="consent",
+                                  timeout_seconds=timeout,
                                   success_message="Clipper is connected to Google Drive. You can close this tab.")
     _write_private(Path(token_file), creds.to_json())
     return status(token_file)
@@ -68,7 +72,8 @@ def load_credentials(token_file: str | Path = TOKEN_FILE):
 
     token_file = Path(token_file)
     if not token_file.is_file():
-        raise DriveAuthError("Google Drive isn't connected yet. Run: clipper drive-login")
+        raise DriveAuthError("Google Drive isn't connected yet. Press Connect Google Drive in the Clipper window "
+                             "(or run: clipper drive-login)")
     creds = Credentials.from_authorized_user_file(str(token_file), SCOPES)
     if not creds.valid:
         if not creds.refresh_token:
@@ -77,18 +82,21 @@ def load_credentials(token_file: str | Path = TOKEN_FILE):
             creds.refresh(Request())
         except RefreshError as exc:
             raise DriveAuthError("Google Drive sign-in expired (Google ends it after 7 days while the app is "
-                                 "in Testing). Reconnect: run clipper drive-login, or press Reconnect Drive.") from exc
+                                 "in Testing). Press Connect Google Drive in the Clipper window, or close Clipper "
+                                 "and open it again (or run: clipper drive-login).") from exc
         _write_private(token_file, creds.to_json())
     return creds
 
 
 def status(token_file: str | Path = TOKEN_FILE) -> dict:
-    """{'mode': 'api', 'connected': bool, 'message': str} without raising."""
+    """{'mode': 'api', 'connected': bool, 'message': str} without raising.
+
+    'needs_login' is there when only a new Google sign-in helps (not when the internet is off)."""
     try:
         load_credentials(token_file)
         return {"mode": "api", "connected": True, "message": "Connected"}
     except DriveAuthError as exc:
-        return {"mode": "api", "connected": False, "message": str(exc)}
+        return {"mode": "api", "connected": False, "needs_login": True, "message": str(exc)}
     except Exception as exc:  # network down etc.
         return {"mode": "api", "connected": False, "message": f"Couldn't check Drive: {exc}"}
 
