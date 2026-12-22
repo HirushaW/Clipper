@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="220" viewBox="0 0 1280 220" role="img" aria-labelledby="t d" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <title id="t">How Clipper works in four steps</title>
+  <desc id="d">Paste a link on the website. Your laptop finds the best moments. It cuts them into vertical clips with captions. The clips land in your Google Drive.</desc>
+  <rect width="1280" height="220" rx="20" fill="#F4F5F9"/>
+  <g font-size="20" font-weight="700" fill="#1A1F2E" text-anchor="middle">
+    <g transform="translate(40 30)"><rect width="260" height="160" rx="16" fill="#fff" stroke="#DDE1EE"/><circle cx="130" cy="50" r="26" fill="#FF5A6E"/><text x="130" y="59" fill="#fff" font-size="26">1</text><text x="130" y="112">Paste a link</text><text x="130" y="136" font-size="15" font-weight="400" fill="#4A5272">on the website, from any device</text></g>
+    <g transform="translate(350 30)"><rect width="260" height="160" rx="16" fill="#fff" stroke="#DDE1EE"/><circle cx="130" cy="50" r="26" fill="#FFB84A"/><text x="130" y="59" fill="#1A1F2E" font-size="26">2</text><text x="130" y="112">Laptop finds moments</text><text x="130" y="136" font-size="15" font-weight="400" fill="#4A5272">replays, chat, sound, captions</text></g>
+    <g transform="translate(660 30)"><rect width="260" height="160" rx="16" fill="#fff" stroke="#DDE1EE"/><circle cx="130" cy="50" r="26" fill="#6EC1FF"/><text x="130" y="59" fill="#1A1F2E" font-size="26">3</text><text x="130" y="112">It cuts the clips</text><text x="130" y="136" font-size="15" font-weight="400" fill="#4A5272">9:16, blurred frame, captions</text></g>
+    <g transform="translate(970 30)"><rect width="260" height="160" rx="16" fill="#fff" stroke="#DDE1EE"/><circle cx="130" cy="50" r="26" fill="#A78BFA"/><text x="130" y="59" fill="#1A1F2E" font-size="26">4</text><text x="130" y="112">Clips land in Drive</text><text x="130" y="136" font-size="15" font-weight="400" fill="#4A5272">review them on the website</text></g>
+  </g>
+  <g stroke="#9AA3C4" stroke-width="3" fill="none" stroke-linecap="round"><path d="M308 110 h34 m-8 -8 l8 8 l-8 8"/><path d="M618 110 h34 m-8 -8 l8 8 l-8 8"/><path d="M928 110 h34 m-8 -8 l8 8 l-8 8"/></g>
+</svg>

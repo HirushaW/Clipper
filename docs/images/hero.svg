@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-labelledby="t d" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <title id="t">Clipper</title>
+  <desc id="d">Clipper turns long videos and streams into captioned vertical clips and saves them to Google Drive.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1A1F2E"/><stop offset="1" stop-color="#2A3150"/></linearGradient>
+  </defs>
+  <rect width="1280" height="360" rx="24" fill="url(#bg)"/>
+  <g transform="translate(70 70)">
+    <rect width="96" height="96" rx="22" fill="#11151F"/>
+    <path d="M15 60 L27 45 L36 54 L48 27 L60 51 L69 42 L81 60" fill="none" stroke="#6EC1FF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M42 21 v54 M42 21 h-6 M42 75 h-6 M60 21 v54 M60 21 h6 M60 75 h6" stroke="#FF5A6E" stroke-width="6" stroke-linecap="round"/>
+  </g>
+  <text x="196" y="132" fill="#fff" font-size="64" font-weight="800">Clipper</text>
+  <text x="70" y="214" fill="#fff" font-size="34" font-weight="600">Long videos in. Captioned Shorts out.</text>
+  <text x="70" y="256" fill="#B7C0DC" font-size="22">Free. Runs on your own laptop. Saves to your Google Drive.</text>
+  <g transform="translate(70 290)" font-size="16" font-weight="600">
+    <rect width="150" height="34" rx="17" fill="#FF5A6E"/><text x="75" y="23" fill="#fff" text-anchor="middle">Most replayed</text>
+    <rect x="162" width="110" height="34" rx="17" fill="#FFB84A"/><text x="217" y="23" fill="#1A1F2E" text-anchor="middle">Chat</text>
+    <rect x="284" width="140" height="34" rx="17" fill="#6EC1FF"/><text x="354" y="23" fill="#1A1F2E" text-anchor="middle">Loud sound</text>
+    <rect x="436" width="120" height="34" rx="17" fill="#A78BFA"/><text x="496" y="23" fill="#1A1F2E" text-anchor="middle">Captions</text>
+  </g>
+  <g transform="translate(930 40)">
+    <rect width="200" height="280" rx="20" fill="#11151F" stroke="#3A4468" stroke-width="2"/>
+    <rect x="12" y="12" width="176" height="70" rx="10" fill="#3A4468" stroke="#FF5A6E" stroke-width="2"/>
+    <text x="100" y="53" fill="#fff" font-size="14" font-weight="700" text-anchor="middle">Camera</text>
+    <rect x="0" y="96" width="200" height="100" fill="#2B3350"/>
+    <text x="100" y="152" fill="#fff" font-size="14" font-weight="700" text-anchor="middle">Whole video</text>
+    <text x="100" y="244" fill="#fff" font-size="21" font-weight="800" text-anchor="middle" stroke="#000" stroke-width="4" paint-order="stroke">THAT WAS <tspan fill="#FFD84A">INSANE</tspan></text>
+  </g>
+</svg>

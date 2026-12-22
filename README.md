@@ -1,20 +1,25 @@
-# Clipper
+<p align="center"><img src="docs/images/hero.svg" alt="Clipper: long videos in, captioned Shorts out" width="100%"></p>
 
-**Turn long YouTube videos and streams into short vertical clips, for free.**
-Paste a link on the Clipper website. Your own laptop finds the best moments, cuts them to 9:16 with
-big captions, and saves them in your Google Drive. Nothing is ever posted for you.
+<p align="center">
+  <img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-1A1F2E?style=flat-square">
+  <img alt="Free to run" src="https://img.shields.io/badge/cost-free-FF5A6E?style=flat-square">
+  <img alt="Python" src="https://img.shields.io/badge/engine-Python-6EC1FF?style=flat-square">
+  <img alt="React" src="https://img.shields.io/badge/website-React-A78BFA?style=flat-square">
+</p>
 
-- **Finds moments without downloading the whole video.** It reads YouTube's "most replayed" graph,
-  the live-chat replay and the captions, listens to the sound only, and scores every minute.
-- **Cuts only what it needs.** Only the winning few seconds are downloaded, never the 9 hour stream.
-- **Shorts-style frame.** The whole original video sits in the middle, over a blurred copy of itself.
-  The streamer's camera goes on top (a title if there is no camera). Word-by-word captions go below.
-- **Moment Map website.** Watch the signal timeline fill in live, preview every clip, keep or skip it,
-  fix its title, or nudge its start and end and re-cut. Works on a phone.
-- **Free.** Vercel Hobby (website), Supabase Free (sign-in, job list), your laptop (the work) and your
-  Google Drive (storage). No card needed anywhere.
+**Paste a link. Get captioned vertical clips in your Google Drive.** Clipper finds the best moments of
+a long YouTube video or stream, cuts them to 9:16 and never posts anything for you.
 
-## How it looks
+![How Clipper works in four steps](docs/images/steps.svg)
+
+| | |
+|---|---|
+| **Smart moment finding** | Reads the "most replayed" graph, chat replay and captions, and listens to the sound. No full download. |
+| **Shorts-style frame** | Whole video in the middle over a blurred copy, streamer camera on top, word-by-word captions below. |
+| **Moment Map website** | Watch the timeline fill in live, preview each clip, keep or skip it, fix the title, re-cut. Works on a phone. |
+| **Free** | Vercel Hobby, Supabase Free, your laptop and your Google Drive. No card needed. |
+
+## See it
 
 ![The Clipper video page: Moment Map with the clip markers, and the clip list](docs/images/website-video-page.png)
 
@@ -35,18 +40,6 @@ flowchart LR
   E -. "clips play on the website" .-> B
 ```
 
-The same, as plain text:
-
-```
- phone / any browser  ──>  website (Vercel, static)  ──>  Supabase (sign-in, job list, live updates)
-                                                               ^
-                                                               |  asks for work every 20 s
-                                                         your laptop (Clipper icon)
-                                                               |
-                                                               v
-                                                     Google Drive / Clipper folder
-```
-
 | Part | Folder | What it is |
 |---|---|---|
 | Website | `web/` | React + Vite + Tailwind, deployed on Vercel |
@@ -61,6 +54,8 @@ token. Google Drive access is the narrow `drive.file` permission, so Clipper see
 Your Google client file and tokens stay on the laptop in `C:\Users\<you>\.clipper\`.
 
 ## Get it running
+
+About 30 minutes, once. Free accounts only.
 
 You need: a Windows laptop (Mac and Linux work from the command line), a free GitHub, Supabase,
 Vercel and Google account, and about 30 minutes once.
@@ -104,6 +99,9 @@ instead of a link. That skips YouTube completely.
 
 ## Problems and fixes
 
+<details>
+<summary>Open the table of common problems</summary>
+
 | What you see | What to do |
 |---|---|
 | "YouTube is limiting this laptop" / "Sign in to confirm you're not a bot" | YouTube refuses an IP that made many requests. Clipper pauses about 3 hours so it stops adding to it. Wait, or use a video file path meanwhile. Never use cookies from your main Google account. |
@@ -115,6 +113,8 @@ instead of a link. That skips YouTube completely.
 | Clips have a title on top, not a camera | No steady face was found. Give the box yourself under **More options > Camera box** (`x,y,width,height`). |
 | No captions | Check the black window for the reason; Whisper needs FFmpeg and runs on the CPU. |
 
+</details>
+
 ## Permission first
 
 > **Clip only videos you own, or videos whose creator gave you permission.**
@@ -125,6 +125,9 @@ or the rights holder. Before every video the website asks you to confirm
 your own channel can break YouTube's reused-content rules even with permission.
 
 ## Use it from the command line (no website)
+
+<details>
+<summary>Command-line use</summary>
 
 ```powershell
 .venv\Scripts\python -m clipper make "https://youtu.be/VIDEO_ID" --clips 8 --drive
@@ -138,7 +141,12 @@ your own channel can break YouTube's reused-content rules even with permission.
 `center`, `face`, `fit`), captions, `--webcam x,y,w,h`, AI titles, and `--folder` to save into a
 Drive for desktop folder instead of the Drive API.
 
+</details>
+
 ## Develop
+
+<details>
+<summary>Run the tests and build the website</summary>
 
 ```bash
 pip install -e ".[laptop,test]" && pytest          # Python tests
@@ -147,3 +155,6 @@ cd web && npm install && npm run build             # website type check and buil
 
 Database tests run when `CLIPPER_TEST_PG` points to an empty Postgres database. The full plan,
 decisions and limits are in [docs/PLAN.md](docs/PLAN.md). Licence: see [LICENSE](LICENSE).
+
+</details>
+
