@@ -121,3 +121,10 @@ def test_saver_and_cancel(sample_video, tmp_path):
     assert saved == ["clip_01.mp4"] and report["clips"][0]["drive_link"] == "x"
     with pytest.raises(Cancelled):
         make_clips(Settings(source=str(sample_video), out=str(tmp_path)), should_cancel=lambda: True)
+
+
+def test_numbered_title_is_cut_between_words():
+    from clipper.pipeline import numbered_title
+
+    assert numbered_title("Sintel - Open Movie by Blender Foundation", 2) == "Sintel - Open Movie by Blender (clip 2)"
+    assert numbered_title("x" * 60, 1) == "x" * 40 + " (clip 1)"

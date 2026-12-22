@@ -310,6 +310,12 @@ class Window:
         self.log_button = button("Show details", self.show_log)
         self.log_button.pack(side="left", padx=(8, 0))
 
+        # Windows restores a minimised window with the size it had as an icon: only a title bar. A floor
+        # and going back to the natural size whenever the window appears keep the whole of it visible.
+        root.update_idletasks()
+        root.minsize(root.winfo_reqwidth(), root.winfo_reqheight())
+        root.bind("<Map>", lambda event: event.widget is root and root.geometry(""))
+
         self.runner = Runner(lambda *event: self.events.put(event), self.ask)
 
     # The runner lives in another thread, and only this thread may touch the window.

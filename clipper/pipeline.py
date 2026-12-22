@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import re
 import shutil
+import textwrap
 from pathlib import Path
 from typing import Callable
 
@@ -269,7 +270,7 @@ def make_clips(settings: Settings, progress: Progress | None = None,
                         title=cand["title"] or None)
         clip.update({
             "title": cand["title"] or fallback_title(cand["text"] or clip.pop("heard", ""),
-                                                     f"{info['title'][:40]} (clip {number})"),
+                                                     numbered_title(info["title"], number)),
             "reasons": cand["reasons"],
             "ai_reason": cand["ai_reason"],
             "score": cand["score"],
@@ -429,13 +430,19 @@ def recut(settings: Settings, start: float, end: float, number: int = 1,
     heard = clip.pop("heard", "")
     clip.pop("caption_note", None)
     clip.pop("layout_note", None)
-    clip.update({"title": title or fallback_title(heard, f"{info['title'][:40]} (clip {number})"),
+    clip.update({"title": title or fallback_title(heard, numbered_title(info["title"], number)),
                  "reasons": reasons or ["re-cut by you"], "score": None, "workdir": str(workdir)})
     if saver:
         step(0.95, "Saving the clip")
         clip.update(saver(clip) or {})
     step(1.0, "Done")
     return clip
+
+
+def numbered_title(video_title: str, number: int, limit: int = 40) -> str:
+    """Title for a clip where nobody speaks: the video's title, cut between words, and the clip number."""
+    short = textwrap.shorten(video_title, limit, placeholder="") or video_title[:limit]
+    return f"{short.rstrip(' -|:,')} (clip {number})"
 
 
 def clean_job(workdir: str | Path) -> None:
