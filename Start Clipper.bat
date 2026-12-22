@@ -4,8 +4,8 @@ title Clipper
 cd /d "%~dp0"
 
 echo ==================================================================
-echo   Clipper laptop worker - makes the clips you ask for on the
-echo   Clipper website and saves them to your Google Drive.
+echo   Setting up Clipper on this computer. You need this only once:
+echo   afterwards, start Clipper with its icon on the Desktop.
 echo   Only clip videos you own or have permission to clip.
 echo ==================================================================
 echo.
@@ -74,11 +74,8 @@ if errorlevel 1 echo       Deno not found yet. Video files still work; for YouTu
 echo [3/4] Deno step done
 
 rem ------------------------------------------------------------------
-rem 4. Get the newest Clipper (if this folder came from git) and its Python packages
+rem 4. Clipper's Python packages, its Desktop icon, and start (the app updates itself)
 rem ------------------------------------------------------------------
-if exist ".git" (
-  where git >nul 2>nul && git pull --ff-only --quiet
-)
 fc /b pyproject.toml ".venv\installed-pyproject.toml" >nul 2>nul
 if not errorlevel 1 goto have_packages
 echo [4/4] Installing Clipper's parts. The first time takes a few minutes ...
@@ -87,20 +84,9 @@ echo [4/4] Installing Clipper's parts. The first time takes a few minutes ...
 if errorlevel 1 goto fail
 copy /y pyproject.toml ".venv\installed-pyproject.toml" >nul
 :have_packages
-".venv\Scripts\python.exe" -m pip install -q -U "yt-dlp[default]"
 echo [4/4] Packages OK
-echo.
-echo Starting the Clipper worker. Keep this window open (you can minimise it).
-echo The first time it asks for the pairing code from the website and opens
-echo Google sign-in to connect your Drive.
-echo.
-:run
-".venv\Scripts\python.exe" -m clipper worker
-if errorlevel 3 if not errorlevel 4 (
-  echo Restarting after an update ...
-  goto run
-)
-if errorlevel 1 goto fail
+".venv\Scripts\python.exe" -m clipper shortcut
+start "" ".venv\Scripts\pythonw.exe" -m clipper app
 goto end
 
 rem ------------------------------------------------------------------

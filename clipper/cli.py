@@ -12,12 +12,12 @@ from .config import (ASPECTS, CAPTION_POSITIONS, COLORS, CROPS, LLM_PROVIDERS, W
 from .utils import add_tool_folders_to_path, log, setup_logging
 
 
-COMMANDS = ("make", "drive-login", "drive-status", "worker", "doctor")
+COMMANDS = ("make", "drive-login", "drive-status", "worker", "doctor", "app", "shortcut")
 
 
 def add_clip_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("source", help="YouTube link or a video file on this computer")
-    parser.add_argument("--clips", type=int, default=8, help="number of clips, 1-30 (default 8)")
+    parser.add_argument("--clips", type=int, default=8, help="number of clips, 1-100 (default 8)")
     parser.add_argument("--min-gap", type=float, default=120, help="seconds between two clips' peaks (default 120)")
     parser.add_argument("--no-audio", dest="use_audio", action="store_false", default=True,
                         help="don't download the sound to measure loudness")
@@ -79,7 +79,11 @@ def build_parser() -> argparse.ArgumentParser:
     worker = sub.add_parser("worker", help="run the laptop worker for the Clipper website")
     worker.add_argument("--pair", default=None, metavar="CODE", help="pairing code shown on the website")
     worker.add_argument("--once", action="store_true", help="do at most one job, then stop")
+    worker.add_argument("--app", action="store_true", help=argparse.SUPPRESS)
     worker.add_argument("--verbose", action="store_true")
+    sub.add_parser("app", help="open the Clipper app: website, updates, Drive sign-in and worker in one")
+    shortcut = sub.add_parser("shortcut", help="put a Clipper icon on the Desktop (Windows)")
+    shortcut.add_argument("folders", nargs="*", help="other folders to put it in (default: the Desktop)")
     sub.add_parser("doctor", help="check that ffmpeg, Deno and yt-dlp are ready")
     return parser
 
@@ -154,7 +158,18 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if result["connected"] else 1
     if args.command == "worker":
         from .worker.main import run_worker
-        return run_worker(pair_code=args.pair, once=args.once)
+        return run_worker(pair_code=args.pair, once=args.once, app=args.app)
+    if args.command == "app":
+        from .app import main as run_app
+        return run_app()
+    if args.command == "shortcut":
+        from .app import create_shortcut
+        try:
+            print("Clipper icon: " + ", ".join(create_shortcut(args.folders)))
+        except (RuntimeError, OSError) as exc:
+            print(exc)
+            return 1
+        return 0
 
     try:
         settings = settings_from_args(args)

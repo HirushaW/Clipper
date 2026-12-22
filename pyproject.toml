@@ -36,6 +36,7 @@ clipper = "clipper.cli:main"
 packages = ["clipper", "clipper.online", "clipper.worker"]
 
 [tool.setuptools.package-data]
+"clipper" = ["clipper.ico"]
 "clipper.worker" = ["defaults.json"]
 
 [tool.pytest.ini_options]
