@@ -1,0 +1,10 @@
+{
+  "data_dir": "engage_data",
+  "auto_send": true,
+  "auto_categories": ["praise", "emoji"],
+  "daily_cap": {"youtube": 15, "facebook": 15, "instagram": 15},
+  "delay_seconds": [20, 60],
+  "hide_flagged": false,
+  "like_praise": true,
+  "llm": "none"
+}

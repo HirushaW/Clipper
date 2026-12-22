@@ -12,7 +12,13 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
+# One token for everything the cloud autopilot needs: upload, comment replies, stats and reading the Drive clips.
+SCOPE = " ".join([
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube.force-ssl",
+    "https://www.googleapis.com/auth/youtube.readonly",
+    "https://www.googleapis.com/auth/drive.readonly",
+])
 
 
 def main() -> None:

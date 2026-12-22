@@ -1,0 +1,11 @@
+{
+  "platforms": ["youtube", "facebook", "instagram"],
+  "clips_per_run": 1,
+  "max_attempts": 3,
+  "queue_low_warning": 4,
+  "blocklist": ["ishowspeed", "i show speed", "speed darwin"],
+  "allowlist": [],
+  "credit_source": true,
+  "hashtags": ["#gaming", "#clutch", "#gamingclips"],
+  "llm": "none"
+}
