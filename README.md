@@ -14,7 +14,28 @@ big captions, and saves them in your Google Drive. Nothing is ever posted for yo
 - **Free.** Vercel Hobby (website), Supabase Free (sign-in, job list), your laptop (the work) and your
   Google Drive (storage). No card needed anywhere.
 
+## How it looks
+
+![The Clipper video page: Moment Map with the clip markers, and the clip list](docs/images/website-video-page.png)
+
+*The video page on the website (sample data). The Moment Map shows where chat, replays and loud sound peaked, and the red markers are the clips Clipper picked.*
+
+### What a clip looks like
+
+![A tall clip: camera on top, the whole video in the middle over a blurred copy, captions below](docs/images/shorts-frame.svg)
+
 ## How it fits together
+
+```mermaid
+flowchart LR
+  A["Phone or any browser"] --> B["Website (Vercel)"]
+  B --> C[("Supabase: sign-in, job list, live updates")]
+  C -- "laptop asks for work every 20 s" --> D["Your laptop: Clipper app"]
+  D --> E["Google Drive: Clipper folder"]
+  E -. "clips play on the website" .-> B
+```
+
+The same, as plain text:
 
 ```
  phone / any browser  ──>  website (Vercel, static)  ──>  Supabase (sign-in, job list, live updates)
