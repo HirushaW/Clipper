@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="640" viewBox="0 0 800 640" role="img" aria-labelledby="t d" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <title id="t">How a Clipper clip is laid out</title>
+  <desc id="d">A tall 9:16 frame: the streamer's camera (or a title) on top, the whole original video in the middle over a blurred copy of itself, and word-by-word captions below.</desc>
+  <rect width="800" height="640" fill="#F4F5F9"/>
+  <g transform="translate(60 40)">
+    <rect width="270" height="480" rx="18" fill="#1A1F2E"/>
+    <rect x="0" y="0" width="270" height="480" rx="18" fill="#2B3350" opacity=".55"/>
+    <rect x="14" y="14" width="242" height="112" rx="10" fill="#3A4468" stroke="#FF5A6E" stroke-width="2"/>
+    <text x="135" y="76" fill="#fff" font-size="15" font-weight="700" text-anchor="middle">Streamer camera</text>
+    <text x="135" y="98" fill="#C9D0E6" font-size="12" text-anchor="middle">or the clip's title if none</text>
+    <rect x="0" y="146" width="270" height="152" fill="#0E1220"/>
+    <rect x="0" y="146" width="270" height="152" fill="#8FA2E6" opacity=".18"/>
+    <text x="135" y="216" fill="#fff" font-size="15" font-weight="700" text-anchor="middle">Whole original video</text>
+    <text x="135" y="238" fill="#C9D0E6" font-size="12" text-anchor="middle">16:9, never cropped</text>
+    <text x="135" y="268" fill="#C9D0E6" font-size="11" text-anchor="middle">blurred copy fills the rest</text>
+    <text x="135" y="368" fill="#fff" font-size="26" font-weight="800" text-anchor="middle" stroke="#000" stroke-width="5" paint-order="stroke">THAT WAS <tspan fill="#FFD84A">INSANE</tspan></text>
+    <text x="135" y="420" fill="#C9D0E6" font-size="12" text-anchor="middle">Captions, word by word</text>
+  </g>
+  <g font-size="15" fill="#1A1F2E">
+    <text x="380" y="110" font-weight="700">Top</text>
+    <text x="380" y="132" fill="#4A5272">A steady face found by a face detector,</text>
+    <text x="380" y="152" fill="#4A5272">zoomed out so the head isn't cut off.</text>
+    <text x="380" y="262" font-weight="700">Middle</text>
+    <text x="380" y="284" fill="#4A5272">The full picture, so the game stays readable.</text>
+    <text x="380" y="396" font-weight="700">Bottom</text>
+    <text x="380" y="418" fill="#4A5272">Big white captions, current word in yellow.</text>
+    <text x="380" y="438" fill="#4A5272">1080 x 1920, ready for Shorts.</text>
+  </g>
+  <text x="60" y="580" font-size="13" fill="#4A5272">Illustration only. No real footage.</text>
+</svg>
