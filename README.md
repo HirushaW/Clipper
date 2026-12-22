@@ -20,7 +20,7 @@ big captions, and saves them in your Google Drive. Nothing is ever posted for yo
  phone / any browser  ──>  website (Vercel, static)  ──>  Supabase (sign-in, job list, live updates)
                                                                ^
                                                                |  asks for work every 20 s
-                                                         your laptop (Start Clipper.bat)
+                                                         your laptop (Clipper icon)
                                                                |
                                                                v
                                                      Google Drive / Clipper folder
